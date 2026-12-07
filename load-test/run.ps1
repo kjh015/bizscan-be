@@ -4,16 +4,20 @@
 #   lt seed-members       시드 회원 생성 (회원가입 API)
 #   lt seed-stores        시드 매장 생성 (load-test/infra의 MySQL에 SQL 실행)
 #   lt smoke              분석 1건이 COMPLETED까지 가는지 확인
+#   lt reset-analyses     시드 매장의 분석을 모두 지운다 (측정을 다시 돌리기 전)
+#   lt callback-race      즉시 콜백 (Mock AI instant)
+#   lt ai-hang            AI 서버 무응답 (Mock AI hang)
+#   lt analysis-latency   분석 요청 응답 시간 (Mock AI normal / sync)
 #   lt smoke -Vars ANALYSIS_TIMEOUT_MS=60000     환경 변수 덧붙이기 (여러 개는 쉼표로 잇는다)
 #
 # 자동으로 하는 것: testid 태그(<이름>-<월일>-<시분>), Prometheus가 켜져 있으면 결과 전송, 요약 JSON 저장(results/raw/)
 # lt.cmd 없이 직접: .\load-test\run.ps1 smoke (실행 정책 때문에 막히면 powershell -ExecutionPolicy Bypass -File .\load-test\run.ps1 smoke)
 param(
-    # 짧은 이름(smoke, seed-members, seed-stores) 또는 k6 스크립트 경로(load-test 기준)
+    # 짧은 이름(위 목록)이나 k6 스크립트 경로(load-test 기준)를 받는다
     [Parameter(Mandatory = $true, Position = 0)][string]$Script,
-    # Grafana k6 대시보드의 testid. 주지 않으면 <이름>-<월일>-<시분>
+    # Grafana k6 대시보드의 testid로 쓴다. 주지 않으면 <이름>-<월일>-<시분>으로 붙인다
     [string]$Tag,
-    # 스크립트 환경 변수 KEY=VALUE. 여러 개는 쉼표로 잇는다: VUS=20,DURATION=10m
+    # 스크립트에 넘길 환경 변수를 KEY=VALUE로 받는다. 여러 개는 쉼표로 잇는다: VUS=20,DURATION=10m
     [string[]]$Vars = @(),
     # Prometheus로 결과를 보내지 않는다 (기본: Prometheus가 켜져 있으면 보낸다)
     [switch]$NoPrometheus,
@@ -27,10 +31,18 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 
-# 짧은 이름: 스크립트 경로 + 미리 넣을 환경 변수
+# 짧은 이름마다 스크립트 경로와 미리 넣을 환경 변수를 정해 둔다
 $presets = @{
-    'smoke'        = @{ Path = 'scenarios/smoke.js'; Vars = @() }
-    'seed-members' = @{ Path = 'seed/seed-members.js'; Vars = @() }
+    'smoke'            = @{ Path = 'scenarios/smoke.js'; Vars = @() }
+    'seed-members'     = @{ Path = 'seed/seed-members.js'; Vars = @() }
+    'callback-race'    = @{ Path = 'scenarios/callback-race.js'; Vars = @() }
+    'ai-hang'          = @{ Path = 'scenarios/ai-hang.js'; Vars = @() }
+    'analysis-latency' = @{ Path = 'scenarios/analysis-latency.js'; Vars = @() }
+}
+# 이 이름들은 k6 대신 infra MySQL 컨테이너에서 SQL을 실행한다
+$sqlCommands = @{
+    'seed-stores'    = 'seed/seed-stores.sql'
+    'reset-analyses' = 'seed/reset-analyses.sql'
 }
 
 function Read-EnvFile([string]$file) {
@@ -69,8 +81,9 @@ if (-not $dockerReady) {
     throw 'Docker에 연결할 수 없다. Docker Desktop을 실행한 뒤 다시 시도한다'
 }
 
-# seed-stores: k6가 아니라 infra MySQL 컨테이너에서 SQL을 실행한다
-if ($Script -eq 'seed-stores') {
+# seed-stores, reset-analyses: k6가 아니라 infra MySQL 컨테이너에서 SQL을 실행한다
+if ($sqlCommands.ContainsKey($Script)) {
+    $sqlFile = $sqlCommands[$Script]
     $infraDir = Join-Path $root 'infra'
     $infraEnv = Read-EnvFile (Join-Path $infraDir '.env')
     if (-not $infraEnv['MYSQL_ROOT_PASSWORD'] -or -not $infraEnv['MYSQL_DATABASE']) {
@@ -80,9 +93,9 @@ if ($Script -eq 'seed-stores') {
     if ($prefix -notmatch '^[a-z0-9]{1,16}$') {
         throw "ACCOUNT_PREFIX는 영문 소문자·숫자 16자 이하여야 한다: $prefix"
     }
-    $sql = "SET @prefix = '$prefix';`n" + (Get-Content -Raw -Encoding UTF8 (Join-Path $root 'seed/seed-stores.sql'))
+    $sql = "SET @prefix = '$prefix';`n" + (Get-Content -Raw -Encoding UTF8 (Join-Path $root $sqlFile))
     $composeFile = Join-Path $infraDir 'docker-compose.yml'
-    Write-Host "> docker compose -f $composeFile exec -T mysql mysql -uroot -p*** $($infraEnv['MYSQL_DATABASE']) < seed/seed-stores.sql (prefix=$prefix)" -ForegroundColor DarkGray
+    Write-Host "> docker compose -f $composeFile exec -T mysql mysql -uroot -p*** $($infraEnv['MYSQL_DATABASE']) < $sqlFile (prefix=$prefix)" -ForegroundColor DarkGray
     $OutputEncoding = New-Object System.Text.UTF8Encoding $false
     $ErrorActionPreference = 'Continue'
     $sql | docker compose -f $composeFile exec -T -e "MYSQL_PWD=$($infraEnv['MYSQL_ROOT_PASSWORD'])" mysql mysql -uroot --default-character-set=utf8mb4 $infraEnv['MYSQL_DATABASE']
@@ -97,7 +110,7 @@ if ($presets.ContainsKey($Script)) {
     $presetVars = @()
 }
 if (-not (Test-Path (Join-Path $root $path))) {
-    throw "스크립트가 없다: $path (짧은 이름: smoke, seed-members, seed-stores)"
+    throw "스크립트가 없다: $path (짧은 이름: $((@($presets.Keys) + @($sqlCommands.Keys) | Sort-Object) -join ', '))"
 }
 $isSeed = $path -like 'seed/*'
 

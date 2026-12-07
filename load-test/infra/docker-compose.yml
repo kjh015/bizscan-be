@@ -1,5 +1,5 @@
-# 로컬 측정용 인프라 (MySQL·Redis·Prometheus·Grafana). Spring은 IntelliJ에서 local 프로필로 따로 띄운다.
-# 배포용 docker/docker-compose.yml과 별개다. 사용법은 load-test/README.md
+# 로컬 측정에 쓰는 인프라(MySQL·Redis·Prometheus·Grafana)를 띄운다. Spring은 IntelliJ에서 local 프로필로 따로 띄운다.
+# 배포용 docker/docker-compose.yml과 별개다. 사용법은 load-test/README.md에 있다
 #
 #   docker compose -f load-test/infra/docker-compose.yml up -d
 #

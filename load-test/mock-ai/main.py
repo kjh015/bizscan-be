@@ -43,11 +43,11 @@ MOCK_MODE = os.getenv("MOCK_MODE", "normal").strip().lower()
 if MOCK_MODE not in MODES:
     raise ValueError(f"MOCK_MODE는 {', '.join(MODES)} 중 하나다: {MOCK_MODE}")
 
-# 요청 수신 → 1차, 1차 → 2차, 2차 → 3차, 3차 → 4차 지연(ms)
+# 콜백마다 이만큼(ms) 기다렸다 보낸다: 요청 수신 → 1차, 1차 → 2차, 2차 → 3차, 3차 → 4차
 STAGE_DELAYS_MS = _delays_env("STAGE_DELAYS_MS", "3000,20000,15000,25000")
 JITTER_PCT = _int_env("JITTER_PCT", 20)
 DUPLICATE_COUNT = _int_env("DUPLICATE_COUNT", 2)
-# late 모드: 3차 → 4차 지연. 기본은 Spring의 폴링 타임아웃(생성 후 5분)을 넘기는 5분 30초
+# late 모드에서 3차 → 4차 사이에 기다리는 시간이다. Spring의 폴링 타임아웃(생성 후 5분)을 넘기도록 기본값을 5분 30초로 둔다
 LATE_DELAY_MS = _int_env("LATE_DELAY_MS", 330_000)
 CALLBACK_TIMEOUT_S = _int_env("CALLBACK_TIMEOUT_S", 60)
 
@@ -73,7 +73,7 @@ FIXTURES = {
     "fail": _load("callback-fail.json"),
 }
 
-# (픽스처, 콜백 URL 필드). 순서가 1~4차다
+# 단계마다 (픽스처, 콜백 URL 필드)를 둔다. 순서가 1~4차다
 STAGES = (
     ("swot_start", "swotCallbackUrl"),
     ("swot_result", "swotCallbackUrl"),
@@ -190,7 +190,7 @@ async def _run_stages(payload: dict, start: int = 1, first_delay: bool = True) -
 
 
 def _accepted() -> dict:
-    # 실제 서버의 CommonResponse(result=None)
+    # 실제 서버의 CommonResponse(result=None)와 같은 모양으로 응답한다
     return {
         "isSuccess": True,
         "code": "COMMON200_1",
@@ -224,7 +224,7 @@ async def analysis(request: Request, background_tasks: BackgroundTasks):
         return _accepted()
 
     if MOCK_MODE == "sync":
-        # 1~4차를 모두 보낸 뒤에야 응답한다 (동기 설계 흉내)
+        # 1~4차를 모두 보낸 뒤에야 응답한다 (동기 설계를 흉내 낸다)
         await _run_stages(payload)
         return _accepted()
 

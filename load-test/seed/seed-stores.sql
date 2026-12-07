@@ -1,4 +1,4 @@
--- 시드 매장: 시드 회원(@prefix로 시작하는 @bizscan.test 이메일) 중 매장이 없는 회원마다 매장 1개를 넣는다.
+-- 시드 회원(@prefix로 시작하는 @bizscan.test 이메일) 중 매장이 없는 회원마다 시드 매장을 1개씩 넣는다.
 -- 매장 생성 API는 Kakao 지오코딩을 호출하므로 SQL로 넣는다. 여러 번 실행해도 된다.
 -- run.ps1(lt seed-stores)이 앞에 SET @prefix = '<ACCOUNT_PREFIX>'; 를 붙여 실행한다. 직접 실행할 때는 아래 기본값을 쓴다.
 SET @prefix = COALESCE(@prefix, 'loadtest');

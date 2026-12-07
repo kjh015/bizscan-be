@@ -19,8 +19,12 @@ load-test/
   seed/        시드 데이터 관리
     seed-members.js  회원가입 API를 통한 계정 생성
     seed-stores.sql  매장 데이터 INSERT
+    reset-analyses.sql  시드 매장의 분석 삭제 (측정을 다시 돌리기 전)
   scenarios/   부하 테스트 시나리오
-    smoke.js      기본 동작 확인
+    smoke.js             기본 동작 확인
+    callback-race.js     커밋 전 콜백 (Mock AI instant)
+    ai-hang.js           AI 서버 무응답 (Mock AI hang)
+    analysis-latency.js  분석 요청 응답 시간 (Mock AI normal / sync)
   results/     측정 결과 저장 (Git 커밋 제외)
     raw/          k6 요약 JSON 저장
   run.ps1      k6 실행 도우미 (Docker 명령 실행)
@@ -32,6 +36,9 @@ load-test/
 | 시나리오 | 내용 | 검증 항목 |
 | --- | --- | --- |
 | `smoke.js` | 시드 계정 1개로 로그인 → 분석 요청(`retry: true`) → `pollingTime` 간격으로 종료 상태까지 폴링 | 분석이 `COMPLETED` 상태에 도달하는지, HTTP 요청 실패가 발생하지 않는지 |
+| `callback-race.js` | AI 서버가 응답하기 전에 1차 콜백을 보낼 때 분석 `ANALYSIS_COUNT`건(기본 100)을 `VUS`개(기본 20)로 나눠 돌린다. 1초 간격으로 폴링하고 `ANALYSIS_TIMEOUT_MS`(기본 20000) 안에 끝나지 않으면 멈춘 것으로 본다 | `analysis_completed`가 `ANALYSIS_COUNT`인지. 실패는 `analysis_failed`·`analysis_timed_out`·`analysis_rejected`로 나뉜다 |
+| `ai-hang.js` | AI 서버가 응답하지 않을 때 분석 요청(초당 `ANALYSIS_RATE`, 기본 1)과 내 정보 조회(`GET /api/members/me`, 초당 `OTHER_RATE`, 기본 5)를 `DURATION_S`초(기본 60) 동안 함께 보낸다 | 분석 요청이 타임아웃 안에 끝나는지, 무관한 API(`member_me`)의 에러율·p95가 그대로인지. 커넥션 풀은 아래 Prometheus 쿼리로 본다 |
+| `analysis-latency.js` | 분석 `ANALYSIS_COUNT`건(기본 10)을 동시에 요청하고 완료까지 폴링한다. Mock AI 모드만 바꿔(`normal` / `sync`) 두 번 돌린다 | 분석 요청 API(`analysis_request`)의 p50·p95 |
 
 ## 준비
 
@@ -134,6 +141,10 @@ k6는 Docker 이미지 `grafana/k6:1.3.0`을 사용해 컨테이너 환경에서
 | `lt smoke` | 분석 1건이 `COMPLETED` 상태에 도달하는지 확인 |
 | `lt seed-members` | 시드 회원 계정 생성 |
 | `lt seed-stores` | 시드 회원의 매장 데이터 생성 |
+| `lt reset-analyses` | 시드 매장의 분석을 모두 지운다. 멈춘 분석(`REQUEST` 등)이 남아 있으면 다시 요청해도 `ANALYSIS_ALREADY_IN_PROGRESS`로 거절되므로 측정마다 먼저 실행한다 |
+| `lt callback-race` | 커밋 전 콜백. Mock AI를 `MOCK_MODE=instant`, `STAGE_DELAYS_MS=500,1000,1000,1000`으로 띄운다 |
+| `lt ai-hang` | AI 서버 무응답. Mock AI를 `MOCK_MODE=hang`으로 띄운다. 시드 매장이 `ANALYSIS_RATE × DURATION_S`개 필요하다 |
+| `lt analysis-latency` | 분석 요청 응답 시간. Mock AI를 `normal`과 `sync`로 각각 띄워 두 번 돌린다. `sync`는 분석이 끝나야 응답하므로 Spring을 `AI_FASTAPI_READ_TIMEOUT=120s`로 띄운다 |
 
 ### 실행 옵션
 
@@ -171,7 +182,10 @@ docker run --rm -i --env-file load-test/.env -v "${PWD}/load-test:/load-test" -w
 | `SEED_PASSWORD` | 필수 | 시드 계정 비밀번호 |
 | `ACCOUNT_PREFIX` | `loadtest` | 시드 계정 이메일 접두사 |
 | `ACCOUNT_COUNT` | `20` | 생성할 시드 계정 수 |
-| `ANALYSIS_TIMEOUT_MS` | `360000` | 분석 1건의 최대 대기 시간 (Spring 폴링 타임아웃 5분 + 여유 시간) |
+| `ANALYSIS_TIMEOUT_MS` | `360000` | 분석 1건의 최대 대기 시간 (Spring 폴링 타임아웃 5분 + 여유 시간). `callback-race`는 기본 `20000` |
+| `ANALYSIS_COUNT`, `VUS` | 시나리오마다 다름 | `callback-race`, `analysis-latency`의 분석 건수와 동시 실행 수. 시드 계정·매장이 `ANALYSIS_COUNT`개 필요하다 |
+| `ANALYSIS_RATE`, `OTHER_RATE`, `DURATION_S` | `1`, `5`, `60` | `ai-hang`의 초당 분석 요청 수, 초당 내 정보 조회 수, 지속 시간(초) |
+| `REQUEST_TIMEOUT` | `ai-hang` `60s`, `analysis-latency` `180s` | 분석 요청 HTTP 타임아웃(k6) |
 
 기본 설정에서는 다음 계정을 사용한다.
 
@@ -199,8 +213,21 @@ HTTP 요청에는 다음과 같은 이름의 태그를 부여한다.
 - `login`
 - `register`
 - `my_store`
+- `member_me`
 - `analysis_request`
 - `analysis_status`
+
+## 커넥션 풀·스레드 지표 (ai-hang)
+
+Tomcat 스레드 지표를 수집하려면 Spring 실행 시 `SERVER_TOMCAT_MBEANREGISTRY_ENABLED=true` 환경 변수를 설정해야 한다.
+
+측정 시작 및 종료 시각을 기준으로 Prometheus의 Graph 또는 /api/v1/query에서 다음 지표를 확인한다. 쿼리의 [2m]은 실제 측정 시간에 맞게 조정한다.
+
+| 지표 | 쿼리 |
+| --- | --- |
+| 사용 중인 DB 커넥션 최대 | `max(max_over_time(hikaricp_connections_active[2m]))` |
+| 커넥션을 기다리는 요청 최대 | `max(max_over_time(hikaricp_connections_pending[2m]))` |
+| 바쁜 Tomcat 스레드 최대 | `max(max_over_time(tomcat_threads_busy_threads[2m]))` |
 
 ## 공공데이터 (실제 AI 서버 측정 시에만 필요)
 

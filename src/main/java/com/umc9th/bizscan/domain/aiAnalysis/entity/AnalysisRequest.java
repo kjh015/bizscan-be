@@ -16,6 +16,9 @@ import org.hibernate.annotations.OnDeleteAction;
 @SuperBuilder
 public class AnalysisRequest extends BaseEntity {
 
+  /** 진행 중인 분석이 이 시간(분)을 넘기면 실패로 본다. 폴링할 때 확인한다 */
+  public static final long TIMEOUT_MINUTES = 5;
+
   @Id
   @GeneratedValue(strategy = GenerationType.IDENTITY)
   private Long id;
@@ -64,5 +67,13 @@ public class AnalysisRequest extends BaseEntity {
 
   public void fail() {
     updateStatus(AnalysisStatus.FAILED);
+  }
+
+  /**
+   * 진행 중인데 생성 후 {@link #TIMEOUT_MINUTES}분이 지났으면 true를 돌려준다. AI 서버의 콜백이 끊긴 분석은 이 기준으로 정리한다
+   */
+  public boolean isTimedOut(LocalDateTime now) {
+    boolean inProgress = status != AnalysisStatus.COMPLETED && status != AnalysisStatus.FAILED;
+    return inProgress && getCreatedAt().plusMinutes(TIMEOUT_MINUTES).isBefore(now);
   }
 }

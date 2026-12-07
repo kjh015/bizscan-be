@@ -9,8 +9,8 @@ import java.util.UUID;
 /**
  * 분석·분석 요청 픽스처. 저장하지 않은 엔티티를 돌려준다.
  *
- * <p>{@code AiAnalysisService#analyzeStore}가 FastAPI를 부르기 직전까지 저장하는 것과 같은 모양이다. 저장 순서는 회원 → 매장 → 분석
- * → 분석 요청이다.
+ * <p>{@code AiAnalysisCommandService#create}가 FastAPI를 부르기 직전까지 저장하는 것과 같은 모양이다. 저장 순서는 회원 → 매장 →
+ * 분석 → 분석 요청이다.
  */
 public final class AnalysisFixture {
 
