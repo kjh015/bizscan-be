@@ -59,6 +59,10 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      # Gradle 빌드 (테스트 제외)
+      # Gradle 빌드 + 단위 테스트
       - name: Build with Gradle
-        run: ./gradlew build -x test
+        run: ./gradlew build
+
+      # 통합 테스트 (@Tag("integration"), Testcontainers로 MySQL·Redis를 띄움
+      - name: Integration test
+        run: ./gradlew integrationTest

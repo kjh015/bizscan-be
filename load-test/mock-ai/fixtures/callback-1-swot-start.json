@@ -1,0 +1,8 @@
+{
+  "isSuccess": true,
+  "code": "COMMON200_1",
+  "message": "Request processed successfully.",
+  "result": null,
+  "request_id": "00000000-0000-0000-0000-000000000000",
+  "status": "SWOT_PROCESSING"
+}

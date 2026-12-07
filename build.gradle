@@ -9,6 +9,9 @@ group = 'com.umc9th'
 version = '0.0.1-SNAPSHOT'
 description = 'bizscan'
 
+// Spring Boot 3.4.1이 정하는 Testcontainers 1.20.x는 Docker API 1.32로 요청해, API 1.44 미만을 거절하는 Docker 29 엔진(GitHub 러너 등)에 연결하지 못한다
+ext['testcontainers.version'] = '1.21.4'
+
 java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(21)
@@ -68,10 +71,38 @@ dependencies {
     testImplementation 'org.mockito:mockito-junit-jupiter' // @ExtendWith(MockitoExtension.class) 쓰려면 필수
     testImplementation 'org.junit.jupiter:junit-jupiter-api'
     testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine'
+
+    // 통합 테스트 (MySQL·Redis 컨테이너, Mock AI 서버)
+    testImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    testImplementation 'org.testcontainers:junit-jupiter'
+    testImplementation 'org.testcontainers:mysql'
+    // Spring Boot가 버전을 관리하지 않는다. SocketPolicy.NO_RESPONSE 등 4.x API를 쓴다
+    testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
 }
 
+// MySQL·Redis를 Testcontainers로 띄우는 테스트는 @Tag("integration")을 붙인다.
+// test는 Docker 없이 도는 단위 테스트만, integrationTest는 통합 테스트만 실행한다.
+tasks.withType(Test).configureEach {
+    useJUnitPlatform {
+        if (name == 'integrationTest') {
+            includeTags 'integration'
+        } else {
+            excludeTags 'integration'
+        }
+    }
+}
+
+// MockAiCallbackContractTest가 Mock AI 서버의 콜백 픽스처를 읽는다. 픽스처만 바뀌어도 테스트를 다시 돌리게 입력으로 등록한다
 tasks.named('test') {
-    useJUnitPlatform()
+    inputs.dir('load-test/mock-ai/fixtures').withPropertyName('mockAiFixtures').withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
+tasks.register('integrationTest', Test) {
+    description = 'Runs @Tag("integration") tests (Testcontainers, Docker required).'
+    group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    shouldRunAfter tasks.named('test')
 }
 
 tasks.named('compileJava') {
@@ -84,8 +115,4 @@ spotless {
         // 자바 코드 자동 포맷 (Google Java Style)
         googleJavaFormat()
     }
-}
-
-test {
-    useJUnitPlatform() // JUnit 5 사용 설정
 }

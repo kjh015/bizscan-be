@@ -1,0 +1,223 @@
+# load-test
+
+분석 요청부터 콜백 4단계, 폴링까지 이어지는 전체 흐름의 **신뢰성과 폴링 효율을 로컬 환경에서 측정하기 위한 도구 모음**이다.
+
+실제 OpenAI API를 호출하지 않으며, Mock AI 서버(`mock-ai/`)를 사용해 분석 흐름을 재현한다.
+
+## 구성
+
+```text
+load-test/
+  infra/       로컬 인프라 구성 (MySQL·Redis·Prometheus·Grafana)
+               배포용 docker/와 별도로 관리
+  mock-ai/     Mock AI 서버 (FastAPI). 자세한 내용은 mock-ai/README.md 참고
+  lib/         공통 모듈
+    config.js    환경 변수 및 로컬 주소 검증
+    auth.js      로그인
+    api.js       API 호출
+    analysis.js  분석 요청부터 폴링까지의 전체 흐름
+  seed/        시드 데이터 관리
+    seed-members.js  회원가입 API를 통한 계정 생성
+    seed-stores.sql  매장 데이터 INSERT
+  scenarios/   부하 테스트 시나리오
+    smoke.js      기본 동작 확인
+  results/     측정 결과 저장 (Git 커밋 제외)
+    raw/          k6 요약 JSON 저장
+  run.ps1      k6 실행 도우미 (Docker 명령 실행)
+../lt.cmd      저장소 루트의 단축 실행 파일 (run.ps1 호출)
+```
+
+## 테스트 시나리오
+
+| 시나리오 | 내용 | 검증 항목 |
+| --- | --- | --- |
+| `smoke.js` | 시드 계정 1개로 로그인 → 분석 요청(`retry: true`) → `pollingTime` 간격으로 종료 상태까지 폴링 | 분석이 `COMPLETED` 상태에 도달하는지, HTTP 요청 실패가 발생하지 않는지 |
+
+## 준비
+
+### 1. 환경 변수 파일 생성
+
+```powershell
+copy load-test\infra\.env.example load-test\infra\.env
+copy load-test\.env.example load-test\.env
+```
+
+각 파일에 필요한 값을 설정한다.
+
+- `infra/.env`
+    - `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD` 설정
+    - 기본 포트(3306·6379·9090·3000)가 이미 사용 중이라면 해당 `*_PORT` 변경
+- `.env`
+    - `SEED_PASSWORD` 설정 (영문과 숫자를 조합한 6~15자)
+    - Prometheus 포트를 변경했다면 `K6_PROMETHEUS_RW_SERVER_URL`도 함께 변경
+    - `BASE_URL`은 `localhost`, `127.0.0.1`, `host.docker.internal`만 허용한다. k6가 Docker 컨테이너 내부에서 실행되므로 기본값인 `host.docker.internal`을 그대로 사용한다
+
+### 2. 로컬 인프라 실행
+
+```powershell
+docker compose -f load-test/infra/docker-compose.yml up -d
+```
+
+| 서비스 | 주소 (기본 포트) | 설명 |
+| --- | --- | --- |
+| MySQL 8.0 | `localhost:3306` | 데이터베이스. `mysql-data` 볼륨 사용. 테이블은 Spring의 `ddl-auto: update`로 생성 |
+| Redis 7 | `localhost:6379` | 로그인 리프레시 토큰 저장 |
+| Prometheus | http://localhost:9090 | Spring 지표를 5초 간격으로 수집하고, k6 원격 쓰기 데이터 수신 |
+| Grafana | http://localhost:3000 | 로그인 없이 Admin 권한으로 접속. Prometheus 데이터 소스 자동 등록 |
+
+Spring을 실행한 뒤(3단계) Prometheus에서 **Status → Targets**로 이동해 `bizscan-local`의 상태가 `UP`인지 확인한다. Spring을 띄우기 전에는 `DOWN`으로 표시된다.
+
+Prometheus는 `host.docker.internal:8080/actuator/prometheus`에서 Spring 지표를 수집하며, k6의 원격 쓰기를 위해 `--web.enable-remote-write-receiver` 옵션으로 실행된다.
+
+### 3. Spring 애플리케이션 실행
+
+IntelliJ의 Run Configuration에서 Active profiles를 `local`로 설정하고, 다음 환경 변수를 추가한다.
+
+| 환경 변수 | 값 | 비고 |
+| --- | --- | --- |
+| `DB_URL` | `jdbc:mysql://localhost:3306/bizscan?serverTimezone=Asia/Seoul&characterEncoding=UTF-8` | 포트와 DB 이름은 `infra/.env` 설정에 맞춤 |
+| `DB_USER` / `DB_PW` | `infra/.env`의 `MYSQL_USER` / `MYSQL_PASSWORD` |  |
+| `JWT_SECRET` | Base64 문자열 (디코딩 결과 32바이트 이상) | 예: PowerShell `[Convert]::ToBase64String((1..48 \| % { Get-Random -Max 256 }) -as [byte[]])` |
+| `NAVER_AD_API_KEY`, `NAVER_AD_SECRET_KEY`, `NAVER_AD_CUSTOMER_ID` | 임의의 값 (`dummy`) | 측정 흐름에서는 호출하지 않음 |
+| `KAKAO_API_KEY` | 임의의 값 (`dummy`) | 매장 생성 API에서만 사용. 시드 매장은 SQL로 생성하므로 호출하지 않음 |
+| `SPRING_DATA_REDIS_PORT` | Redis 포트를 변경한 경우 해당 포트 | `application-local.yml`은 기본적으로 6379 사용 |
+
+**측정 흐름에서 외부 API 및 벡터 DB는 호출하지 않는다.**
+
+- 회원가입·로그인부터 분석 요청, 콜백, 폴링까지의 흐름에서는 Naver 및 Kakao API를 호출하지 않는다. 따라서 관련 API 키는 애플리케이션 기동을 위한 임의의 값만 설정하면 된다.
+- Spring은 분석 과정에서 Qdrant나 벡터 API(`AiVectorClient`)를 호출하지 않는다. 벡터 API는 `AiVectorController`에서만 사용한다.
+- 따라서 Mock AI 서버를 이용한 측정에는 Qdrant를 실행할 필요가 없다.
+
+### 4. Mock AI 서버 실행
+
+```powershell
+cd load-test\mock-ai
+uv run uvicorn main:app --port 8000
+```
+
+서버 실행 모드와 응답 지연 설정은 `mock-ai/README.md`를 참고한다.
+
+> **주의:** Mock AI 서버와 실제 AI 서버는 동일한 포트를 사용하므로, 반드시 하나만 실행해야 한다.
+
+### 5. 시드 데이터 생성
+
+분석은 매장당 하나의 결과를 생성한다. `retry=true`로 요청하면 기존 분석 결과를 삭제하고 다시 분석한다.
+
+따라서 N건의 동시 분석을 측정하려면 계정과 매장도 각각 N개씩 준비해야 한다. 계정 수는 `ACCOUNT_COUNT`로 설정한다.
+
+```powershell
+.\lt seed-members
+.\lt seed-stores
+```
+
+- `seed-members`: 회원가입 API를 통해 `loadtest0001@bizscan.test`부터 시드 계정을 생성한다. 이미 존재하는 계정은 건너뛴다.
+- `seed-stores`: 매장이 없는 시드 회원을 대상으로 매장 데이터를 INSERT한다. SQL은 infra MySQL 컨테이너에서 실행되며, 여러 번 실행해도 된다.
+
+시드 데이터를 생성하는 방식은 다음과 같다.
+
+- **회원:** 회원가입 API를 사용한다. 비밀번호 BCrypt 해시는 Spring에서 생성하므로 평문 비밀번호는 `.env`의 `SEED_PASSWORD`에만 보관한다.
+- **매장:** 매장 생성 API는 Kakao 지오코딩을 호출하므로 SQL을 통해 직접 생성한다. 관련 SQL은 `seed/seed-stores.sql`에 있다.
+
+## 실행
+
+저장소 루트에서 `lt.cmd`를 통해 실행한다.
+
+- PowerShell: `.\lt`
+- cmd: `lt`
+
+k6는 Docker 이미지 `grafana/k6:1.3.0`을 사용해 컨테이너 환경에서 실행한다.
+
+### 명령어
+
+| 명령 | 설명 |
+| --- | --- |
+| `lt smoke` | 분석 1건이 `COMPLETED` 상태에 도달하는지 확인 |
+| `lt seed-members` | 시드 회원 계정 생성 |
+| `lt seed-stores` | 시드 회원의 매장 데이터 생성 |
+
+### 실행 옵션
+
+| 옵션 | 설명 |
+| --- | --- |
+| `-Vars KEY=VALUE,...` | 시나리오에 전달할 환경 변수 설정. 예: `lt smoke -Vars ANALYSIS_TIMEOUT_MS=60000` |
+| `-Tag 이름` | 테스트 ID를 직접 지정. 기본값은 `<명령>-<월일>-<시분>` |
+| `-NoPrometheus` | Prometheus로 결과를 보내지 않음. 기본적으로 Prometheus가 켜져 있을 때만 자동으로 보낸다 |
+| `-NoSummary` | 요약 JSON을 `results/raw/`에 저장하지 않음 |
+| 그 외 | k6 옵션을 그대로 전달 |
+
+### 종료 코드
+
+| 코드 | 의미 |
+| --- | --- |
+| `0` | 모든 기준 통과 |
+| `99` | Threshold 초과 |
+| 그 외 | 실행 오류 |
+
+### Docker로 직접 실행
+
+`lt` 명령어를 사용하지 않고 k6를 직접 실행할 수도 있다.
+
+저장소 루트에서 PowerShell로 실행한다.
+
+```powershell
+docker run --rm -i --env-file load-test/.env -v "${PWD}/load-test:/load-test" -w /load-test grafana/k6:1.3.0 run scenarios/smoke.js
+```
+
+## 환경 변수
+
+| 이름 | 기본값 | 설명 |
+| --- | --- | --- |
+| `BASE_URL` | 필수 | Spring 애플리케이션 주소. 로컬 주소만 허용 |
+| `SEED_PASSWORD` | 필수 | 시드 계정 비밀번호 |
+| `ACCOUNT_PREFIX` | `loadtest` | 시드 계정 이메일 접두사 |
+| `ACCOUNT_COUNT` | `20` | 생성할 시드 계정 수 |
+| `ANALYSIS_TIMEOUT_MS` | `360000` | 분석 1건의 최대 대기 시간 (Spring 폴링 타임아웃 5분 + 여유 시간) |
+
+기본 설정에서는 다음 계정을 사용한다.
+
+```text
+loadtest0001@bizscan.test
+~
+loadtest0020@bizscan.test
+```
+
+## 사용자 정의 지표
+
+`lib/analysis.js`에서 다음 지표를 수집한다.
+
+| 지표 | 설명 |
+| --- | --- |
+| `polls_per_analysis` | 분석 1건당 상태 조회 횟수 |
+| `analysis_e2e_ms` | 분석 요청부터 종료 상태를 확인할 때까지 걸린 시간 |
+| `analysis_completed` | 정상 완료된 분석 건수 |
+| `analysis_failed` | 실패한 분석 건수 |
+| `analysis_timed_out` | 제한 시간 내에 종료 상태를 확인하지 못한 분석 건수 |
+| `analysis_rejected` | 분석 요청 자체가 실패한 건수 |
+
+HTTP 요청에는 다음과 같은 이름의 태그를 부여한다.
+
+- `login`
+- `register`
+- `my_store`
+- `analysis_request`
+- `analysis_status`
+
+## 공공데이터 (실제 AI 서버 측정 시에만 필요)
+
+실제 AI 서버는 분석 과정에서 상권·인구 관련 공공데이터를 조회한다. 따라서 실제 AI 서버로 측정할 때만 데이터가 필요하며, Mock AI 서버를 사용하는 경우에는 별도 설정이 필요 없다.
+
+실제 AI 서버 측정 시에는 `src/main/resources/data/bizscan_dump.sql`을 infra MySQL에 적용한다. 덤프 파일에는 테이블 생성 구문과 데이터가 모두 포함되어 있다.
+
+> **주의:** 덤프를 적용하면 Spring에서 생성한 `tb_store_crawling_data` 테이블도 삭제한 후 다시 생성된다. 기존 데이터가 삭제되므로 적용 전 주의해야 한다.
+
+Windows PowerShell 5.1은 외부 명령에 문자열을 ASCII로 넘겨 한글이 깨지므로, 먼저 다음 설정을 실행한다.
+
+```powershell
+$OutputEncoding = New-Object System.Text.UTF8Encoding $false
+```
+
+이후 저장소 루트에서 다음 명령으로 덤프를 적용한다.
+
+```powershell
+Get-Content -Raw -Encoding UTF8 src/main/resources/data/bizscan_dump.sql | docker compose -f load-test/infra/docker-compose.yml exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" --default-character-set=utf8mb4 "$MYSQL_DATABASE"'
+```

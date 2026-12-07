@@ -1,0 +1,13 @@
+# 로컬 IntelliJ에서 띄운 Spring(8080)의 actuator를 5초 간격으로 수집한다.
+# k6 결과는 원격 쓰기(/api/v1/write)로 들어온다.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: bizscan-local
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["host.docker.internal:8080"]
+        labels:
+          application: bizscan

@@ -1,0 +1,44 @@
+// smoke: 로그인 → 분석 요청 → 완료까지 폴링, 1건. 스크립트·서버·Mock AI 서버가 맞물려 도는지 확인한다(수치는 보지 않는다).
+// 완료 기준: 분석 1건이 COMPLETED, HTTP 실패 0.
+//
+// 준비: Mock AI 서버(normal 모드), 로컬 Spring, 시드 계정·매장 (load-test/README.md)
+import { check } from 'k6';
+
+import { getMyStore, result } from '../lib/api.js';
+import { runAnalysis } from '../lib/analysis.js';
+import { account, login, seedPassword } from '../lib/auth.js';
+import { SUMMARY_TREND_STATS, intEnv } from '../lib/config.js';
+
+const TIMEOUT_MS = intEnv('ANALYSIS_TIMEOUT_MS', 6 * 60 * 1000);
+
+export const options = {
+    scenarios: {
+        smoke: { executor: 'per-vu-iterations', vus: 1, iterations: 1, maxDuration: '8m' },
+    },
+    thresholds: {
+        http_req_failed: ['rate==0'],
+        checks: ['rate==1'],
+        analysis_completed: ['count==1'],
+    },
+    summaryTrendStats: SUMMARY_TREND_STATS,
+};
+
+export function setup() {
+    const token = login(account(1).email, seedPassword());
+    if (!token) {
+        throw new Error(`${account(1).email} 로그인 실패. lt seed-members, lt seed-stores를 먼저 실행한다`);
+    }
+    const store = result(getMyStore(token));
+    if (!store || !store.storeId) {
+        throw new Error(`${account(1).email}의 매장이 없다. lt seed-stores를 먼저 실행한다`);
+    }
+    return { token, storeId: store.storeId };
+}
+
+export default function (data) {
+    const outcome = runAnalysis(data.storeId, data.token, { timeoutMs: TIMEOUT_MS });
+    console.log(
+        `requestId=${outcome.requestId} status=${outcome.status} polls=${outcome.polls} e2e=${outcome.e2eMs}ms`,
+    );
+    check(outcome, { 'analysis COMPLETED': (o) => o.status === 'COMPLETED' });
+}

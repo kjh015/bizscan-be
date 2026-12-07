@@ -1,0 +1,38 @@
+{
+  "isSuccess": true,
+  "code": "COMMON200_1",
+  "message": "Request processed successfully.",
+  "result": {
+    "catchphrase": {
+      "catchphrase": "First cup of the Seongsu morning"
+    },
+    "swot": {
+      "strengths": {
+        "type": "S",
+        "keyword": "In-house roasted beans",
+        "description": "Low price for the quality",
+        "diagnosis": "In-house roasting keeps costs low without losing quality. It is an asset for a value-for-money position."
+      },
+      "weaknesses": {
+        "type": "W",
+        "keyword": "Few seats",
+        "description": "Average stay of 20 minutes",
+        "diagnosis": "Hall customers are lost at peak hours. Group customers cannot be seated, which limits the average spend."
+      },
+      "opportunities": {
+        "type": "O",
+        "keyword": "Commuter takeout demand",
+        "description": "40% of sales between 8 and 10 a.m.",
+        "diagnosis": "New offices nearby increased morning demand. A fast pickup flow can grow sales."
+      },
+      "threats": {
+        "type": "T",
+        "keyword": "New franchise competitors",
+        "description": "3 brand cafes within 100 m",
+        "diagnosis": "Discount events pull customers away. Local branding works better than a price war."
+      }
+    }
+  },
+  "request_id": "00000000-0000-0000-0000-000000000000",
+  "status": "ACTION_PLAN_PROCESSING"
+}

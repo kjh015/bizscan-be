@@ -38,3 +38,10 @@ out/
 
 /docs/
 /qdrant_data/
+
+### load-test ###
+load-test/.env
+load-test/infra/.env
+load-test/results/
+load-test/mock-ai/.venv/
+__pycache__/
