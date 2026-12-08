@@ -13,7 +13,12 @@ import org.hibernate.annotations.OnDeleteAction;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
 @SuperBuilder
-@Table(name = "swot")
+@Table(
+    name = "swot",
+    uniqueConstraints =
+        @UniqueConstraint(
+            name = "uk_swot_analysis_type",
+            columnNames = {"analysis_id", "type"}))
 public class Swot extends BaseEntity {
 
   @Id

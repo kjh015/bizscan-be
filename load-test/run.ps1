@@ -8,6 +8,10 @@
 #   lt callback-race      즉시 콜백 (Mock AI instant)
 #   lt ai-hang            AI 서버 무응답 (Mock AI hang)
 #   lt analysis-latency   분석 요청 응답 시간 (Mock AI normal / sync)
+#   lt callback-duplicate 같은 콜백 동시 중복 (Mock AI duplicate)
+#   lt callback-late      폴링 시간 초과 뒤 늦은 4차 콜백 (Mock AI late)
+#   lt check-callbacks    시드 매장 분석의 저장 건수를 기대값과 비교한다
+#   lt callback-overhead  콜백 처리 전후 성능 비교 (Mock AI normal / duplicate)
 #   lt smoke -Vars ANALYSIS_TIMEOUT_MS=60000     환경 변수 덧붙이기 (여러 개는 쉼표로 잇는다)
 #
 # 자동으로 하는 것: testid 태그(<이름>-<월일>-<시분>), Prometheus가 켜져 있으면 결과 전송, 요약 JSON 저장(results/raw/)
@@ -38,11 +42,15 @@ $presets = @{
     'callback-race'    = @{ Path = 'scenarios/callback-race.js'; Vars = @() }
     'ai-hang'          = @{ Path = 'scenarios/ai-hang.js'; Vars = @() }
     'analysis-latency' = @{ Path = 'scenarios/analysis-latency.js'; Vars = @() }
+    'callback-duplicate' = @{ Path = 'scenarios/callback-duplicate.js'; Vars = @() }
+    'callback-late'    = @{ Path = 'scenarios/callback-late.js'; Vars = @() }
+    'callback-overhead' = @{ Path = 'scenarios/callback-overhead.js'; Vars = @() }
 }
 # 이 이름들은 k6 대신 infra MySQL 컨테이너에서 SQL을 실행한다
 $sqlCommands = @{
     'seed-stores'    = 'seed/seed-stores.sql'
     'reset-analyses' = 'seed/reset-analyses.sql'
+    'check-callbacks' = 'seed/check-callbacks.sql'
 }
 
 function Read-EnvFile([string]$file) {

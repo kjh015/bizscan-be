@@ -116,20 +116,25 @@ public class AiAnalysisCommandService {
   public void markFailed(String requestId) {
     analysisRequestRepository
         .findByRequestId(requestId)
-        .ifPresent(request -> request.updateStatus(AnalysisStatus.FAILED));
+        .ifPresent(request -> request.advanceTo(AnalysisStatus.FAILED));
   }
 
-  /** 시간이 초과된 분석 요청을 FAILED로 저장한다. 조회와 저장 사이에 콜백이 상태를 바꿨을 수 있으므로 이 트랜잭션에서 다시 확인한다 */
+  /**
+   * 시간이 초과된 분석 요청을 FAILED로 저장한다. 조회한 뒤에 콜백이 상태를 바꿨을 수 있으므로 엔티티를 읽고 바꾸지 않고 조건부 UPDATE로 바꾼다. 콜백이 행을
+   * 잠그고 있으면 그 트랜잭션이 끝난 뒤의 상태로 판정한다.
+   */
   @Transactional
   public AnalysisProgress failIfTimedOut(String requestId) {
+    LocalDateTime now = LocalDateTime.now();
+    analysisRequestRepository.failIfInProgressAndCreatedBefore(
+        requestId,
+        AnalysisRequest.timeoutDeadline(now),
+        AnalysisStatus.FAILED.getProgressMessage(),
+        now);
     AnalysisRequest request =
         analysisRequestRepository
             .findByRequestId(requestId)
             .orElseThrow(() -> new GeneralException(ErrorCode.ANALYSIS_REQUEST_NOT_FOUND));
-    LocalDateTime now = LocalDateTime.now();
-    if (request.isTimedOut(now)) {
-      request.updateStatus(AnalysisStatus.FAILED);
-    }
     return AnalysisProgress.of(request, now);
   }
 

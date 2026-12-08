@@ -20,11 +20,16 @@ load-test/
     seed-members.js  회원가입 API를 통한 계정 생성
     seed-stores.sql  매장 데이터 INSERT
     reset-analyses.sql  시드 매장의 분석 삭제 (측정을 다시 돌리기 전)
+    check-callbacks.sql 시드 매장 분석의 저장 건수를 기대값과 비교
   scenarios/   부하 테스트 시나리오
     smoke.js             기본 동작 확인
     callback-race.js     커밋 전 콜백 (Mock AI instant)
     ai-hang.js           AI 서버 무응답 (Mock AI hang)
     analysis-latency.js  분석 요청 응답 시간 (Mock AI normal / sync)
+    callback-duplicate.js 같은 콜백 동시 중복 (Mock AI duplicate)
+    callback-late.js     폴링 시간 초과 뒤 늦은 4차 콜백 (Mock AI late)
+    callback-overhead.js 콜백 처리 전후 성능 비교 (Mock AI normal / duplicate)
+    read-apis.js         로그인이 필요한 조회 API 응답 시간 (코드 전후 비교)
   results/     측정 결과 저장 (Git 커밋 제외)
     raw/          k6 요약 JSON 저장
   run.ps1      k6 실행 도우미 (Docker 명령 실행)
@@ -39,6 +44,10 @@ load-test/
 | `callback-race.js` | AI 서버가 응답하기 전에 1차 콜백을 보낼 때 분석 `ANALYSIS_COUNT`건(기본 100)을 `VUS`개(기본 20)로 나눠 돌린다. 1초 간격으로 폴링하고 `ANALYSIS_TIMEOUT_MS`(기본 20000) 안에 끝나지 않으면 멈춘 것으로 본다 | `analysis_completed`가 `ANALYSIS_COUNT`인지. 실패는 `analysis_failed`·`analysis_timed_out`·`analysis_rejected`로 나뉜다 |
 | `ai-hang.js` | AI 서버가 응답하지 않을 때 분석 요청(초당 `ANALYSIS_RATE`, 기본 1)과 내 정보 조회(`GET /api/members/me`, 초당 `OTHER_RATE`, 기본 5)를 `DURATION_S`초(기본 60) 동안 함께 보낸다 | 분석 요청이 타임아웃 안에 끝나는지, 무관한 API(`member_me`)의 에러율·p95가 그대로인지. 커넥션 풀은 아래 Prometheus 쿼리로 본다 |
 | `analysis-latency.js` | 분석 `ANALYSIS_COUNT`건(기본 10)을 동시에 요청하고 완료까지 폴링한다. Mock AI 모드만 바꿔(`normal` / `sync`) 두 번 돌린다 | 분석 요청 API(`analysis_request`)의 p50·p95 |
+| `callback-duplicate.js` | AI 서버가 콜백마다 같은 본문을 `DUPLICATE_COUNT`번 동시에 보낼 때 분석 `ANALYSIS_COUNT`건(기본 50)을 `VUS`개(기본 10)로 나눠 돌린다. 1초 간격으로 폴링한다 | `analysis_completed`가 `ANALYSIS_COUNT`인지. 저장 건수는 끝난 뒤 `lt check-callbacks`로 본다 |
+| `callback-late.js` | 분석 `ANALYSIS_COUNT`건(기본 10)을 동시에 요청하고 폴링 시간 초과(5분)로 끝나기를 기다린 뒤, 4차 콜백이 온 다음인 `CHECK_AT_MS`(기본 360000, 요청 기준)에 다시 조회한다 | `status_changed_after_end`가 0인지(끝난 분석의 상태가 바뀌지 않는다). 세부 계획 저장 여부는 `lt check-callbacks`로 본다 |
+| `callback-overhead.js` | 분석 `ANALYSIS_COUNT`건(기본 100)을 `VUS`개(기본 20)로 나눠 요청하고 1초 간격으로 폴링하는 동안, 내 정보 조회(`GET /api/members/me`)를 초당 `OTHER_RATE`건(기본 5)씩 `DURATION_S`초(기본 40) 보낸다. 같은 조건으로 코드 전·후를 번갈아 돌려 비교한다 | 분석 e2e, 폴링(`analysis_status`)·`member_me`의 p95가 코드 전·후로 비슷한지. 콜백 처리 시간은 Spring의 `http_server_requests_seconds`로 본다(아래 참고) |
+| `read-apis.js` | 시드 매장 `STORE_COUNT`개(기본 20)를 돌아가며 반복을 초당 `RATE`번(기본 10)씩 `DURATION_S`초(기본 60) 시작한다. 반복마다 내 정보·내 매장·매장 상세·캐치프레이즈·SWOT 목록과 진단·실행 전략 목록과 상세·실행 노트 목록과 상세를 차례로 조회한다. 조회만 하므로 같은 데이터로 코드 전·후를 번갈아 돌려 비교한다. 매장마다 분석이 `COMPLETED`여야 한다(예: `lt callback-overhead`를 한 번 돌린 뒤) | 조회 API별 p50·p95가 코드 전·후로 비슷한지, `http_req_failed`가 0인지. 실행은 `lt scenarios/read-apis.js` |
 
 ## 준비
 
@@ -144,6 +153,10 @@ k6는 Docker 이미지 `grafana/k6:1.3.0`을 사용해 컨테이너 환경에서
 | `lt reset-analyses` | 시드 매장의 분석을 모두 지운다. 멈춘 분석(`REQUEST` 등)이 남아 있으면 다시 요청해도 `ANALYSIS_ALREADY_IN_PROGRESS`로 거절되므로 측정마다 먼저 실행한다 |
 | `lt callback-race` | 커밋 전 콜백. Mock AI를 `MOCK_MODE=instant`, `STAGE_DELAYS_MS=500,1000,1000,1000`으로 띄운다 |
 | `lt ai-hang` | AI 서버 무응답. Mock AI를 `MOCK_MODE=hang`으로 띄운다. 시드 매장이 `ANALYSIS_RATE × DURATION_S`개 필요하다 |
+| `lt callback-duplicate` | 같은 콜백 동시 중복. Mock AI를 `MOCK_MODE=duplicate`, `STAGE_DELAYS_MS=500,1000,1000,1000`으로 띄우고 `DUPLICATE_COUNT`로 겹치는 수를 정한다 |
+| `lt callback-late` | 늦은 4차 콜백. Mock AI를 `MOCK_MODE=late`, `JITTER_PCT=0`, `STAGE_DELAYS_MS=500,1000,1000,1000`으로 띄운다. 약 6분 걸린다 |
+| `lt callback-overhead` | 콜백 처리 전후 성능 비교. Mock AI를 `MOCK_MODE=normal`(또는 `duplicate`, `DUPLICATE_COUNT=2`·`3`), `STAGE_DELAYS_MS=500,1000,1000,1000`으로 띄운다. 콜백 p50·p95를 Prometheus로 보려면 Spring을 `--management.metrics.distribution.percentiles-histogram.http.server.requests=true`로 띄운다. 기계 상태가 바뀌는 영향을 줄이려고 전·후를 번갈아(전→후→전→후) 돌리고, 측정마다 먼저 `lt reset-analyses`를 실행한다 |
+| `lt check-callbacks` | 시드 매장의 분석마다 SWOT·전략·세부 계획 수를 세어 상태별 분석 수와 기대값(4·3·9)과 다른 분석 수를 출력한다 |
 | `lt analysis-latency` | 분석 요청 응답 시간. Mock AI를 `normal`과 `sync`로 각각 띄워 두 번 돌린다. `sync`는 분석이 끝나야 응답하므로 Spring을 `AI_FASTAPI_READ_TIMEOUT=120s`로 띄운다 |
 
 ### 실행 옵션

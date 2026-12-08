@@ -25,8 +25,7 @@ import org.springframework.web.client.RestClientException;
  * {@code AiAnalysisController}는 이 클래스만 부른다. AI 서버의 콜백은 여기를 거치지 않고 {@code
  * AiAnalysisCallbackController}가 {@code CallbackService}를 직접 부른다.
  *
- * <p>여기서는 트랜잭션을 열지 않고, 각 서비스 메서드가 따로 연다. 분석 요청과 폴링처럼 여러 단계를 잇는 흐름은 여기서 엮고, 결과 조회는 서비스에
- * 그대로 넘긴다.
+ * <p>여기서는 트랜잭션을 열지 않고, 각 서비스 메서드가 따로 연다. 분석 요청과 폴링처럼 여러 단계를 잇는 흐름은 여기서 엮고, 결과 조회는 서비스에 그대로 넘긴다.
  */
 @Slf4j
 @Component
@@ -42,8 +41,8 @@ public class AiAnalysisFacade {
   /**
    * AI 분석 요청 (프론트에서 최초 1회 호출) requestId 반환 → 프론트에서 폴링
    *
-   * <p>분석 요청을 먼저 커밋하고 AI 서버를 부른다. AI 서버는 요청을 받자마자 콜백을 보내므로, 트랜잭션 안에서 부르면 콜백이 커밋되지 않은 분석 요청을
-   * 찾지 못한다. AI 서버를 기다리는 동안 DB 커넥션을 잡고 있지 않게 하려는 이유도 있다. 호출이 실패하면 별도 트랜잭션으로 FAILED를 저장한다.
+   * <p>분석 요청을 먼저 커밋하고 AI 서버를 부른다. AI 서버는 요청을 받자마자 콜백을 보내므로, 트랜잭션 안에서 부르면 콜백이 커밋되지 않은 분석 요청을 찾지 못한다.
+   * AI 서버를 기다리는 동안 DB 커넥션을 잡고 있지 않게 하려는 이유도 있다. 호출이 실패하면 별도 트랜잭션으로 FAILED를 저장한다.
    */
   public AnalysisRequestResponse analyzeStore(AnalysisReqDTO.AiAnalysisDTO dto, String email) {
     FastApiAnalysisRequest fastApiRequest = aiAnalysisCommandService.create(dto, email);
