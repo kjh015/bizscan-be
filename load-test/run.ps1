@@ -15,7 +15,9 @@
 #   lt signature-attacks  서명 없는·위조·변조·재전송 요청이 거부되는지 확인 (.env에 INTERNAL_API_SECRET 필요)
 #   lt real-sample        실제 AI 서버로 분석을 차례로 실행한다 (OpenAI 비용이 든다)
 #   lt stage-durations    시드 매장 분석의 상태 이력으로 단계별 소요 시간을 계산한다
-#   lt detect-delay       완료 감지 지연을 Prometheus에서 조회한다 (-Range 40m: 지금부터 거슬러 올라갈 구간, 기본 1h)
+#   lt analysis-polling   폴링 전략별 상태 조회 요청 수와 완료 감지 지연 비교 (Mock AI normal, 실측 지연)
+#   lt detect-delay       완료 감지 지연을 Prometheus에서 조회한다 (-Range 40m: 거슬러 올라갈 구간, 기본 1h. -At: 구간 끝 유닉스 시각, 기본 지금)
+#   lt polling-stats      상태 조회 API 요청 수·초당 요청 수·p50·p95와 커넥션 풀을 Prometheus에서 조회한다 (-Range, -At은 detect-delay와 같다)
 #   lt smoke -Vars ANALYSIS_TIMEOUT_MS=60000     환경 변수 추가 (여러 개는 쉼표로 구분한다)
 #
 # 자동으로 하는 것: testid 태그(<이름>-<월일>-<시분>), Prometheus가 켜져 있으면 결과 전송, 요약 JSON 저장(results/raw/)
@@ -32,8 +34,10 @@ param(
     # 요약 JSON(results/raw/)을 남기지 않는다
     [switch]$NoSummary,
     [string]$K6Image = 'grafana/k6:1.3.0',
-    # detect-delay에서 지금부터 거슬러 올라가 조회할 구간이다. Prometheus 구간 표기(30m, 1h 등)를 사용한다
+    # detect-delay·polling-stats에서 거슬러 올라가 조회할 구간이다. Prometheus 구간 표기(30m, 1h, 615s 등)를 사용한다
     [string]$Range = '1h',
+    # detect-delay·polling-stats에서 구간의 끝 시각(유닉스 초)이다. 주지 않으면 지금을 사용한다. analysis-polling이 끝날 때 출력하는 값을 넣는다
+    [string]$At,
     # 그 밖의 k6 옵션은 그대로 전달한다. 예: --vus 2
     [Parameter(ValueFromRemainingArguments = $true)][string[]]$K6Args
 )
@@ -53,6 +57,7 @@ $presets = @{
     'callback-overhead' = @{ Path = 'scenarios/callback-overhead.js'; Vars = @() }
     'signature-attacks' = @{ Path = 'scenarios/signature-attacks.js'; Vars = @() }
     'real-sample'      = @{ Path = 'scenarios/real-sample.js'; Vars = @() }
+    'analysis-polling' = @{ Path = 'scenarios/analysis-polling.js'; Vars = @() }
 }
 # 이 이름들은 k6 대신 infra MySQL 컨테이너에서 SQL을 실행한다
 $sqlCommands = @{
@@ -83,30 +88,66 @@ function Test-Url([string]$url) {
     }
 }
 
-# detect-delay: Spring이 기록한 완료 감지 지연 메트릭을 infra Prometheus에서 조회한다
-if ($Script -eq 'detect-delay') {
+# detect-delay, polling-stats: Spring이 기록한 지표를 infra Prometheus에서 조회한다
+function Invoke-PrometheusQueries([System.Collections.Specialized.OrderedDictionary]$queries, [string]$title) {
     if ($Range -notmatch '^\d+[smhd]$') {
         throw "-Range는 30m, 1h처럼 숫자와 단위(s, m, h, d)로 지정한다: $Range"
     }
+    if ($At -and $At -notmatch '^\d+$') {
+        throw "-At은 유닉스 초(정수)로 지정한다: $At"
+    }
     $infraEnv = Read-EnvFile (Join-Path $root 'infra/.env')
     $port = if ($infraEnv['PROMETHEUS_PORT']) { $infraEnv['PROMETHEUS_PORT'] } else { '9090' }
+    $endText = if ($At) { [DateTimeOffset]::FromUnixTimeSeconds([long]$At).ToLocalTime().ToString('yyyy-MM-dd HH:mm:ss') } else { '지금' }
+    Write-Host "> Prometheus(localhost:$port) $title, $endText 기준 최근 $Range" -ForegroundColor DarkGray
+    $timeParam = if ($At) { "&time=$At" } else { '' }
+    $values = foreach ($name in $queries.Keys) {
+        $url = "http://localhost:$port/api/v1/query?query=$([uri]::EscapeDataString($queries[$name]))$timeParam"
+        $result = (Invoke-RestMethod -Uri $url -TimeoutSec 5).data.result
+        if (-not $result) { 'NaN'; continue }
+        $value = [double]$result[0].value[1]
+        # 초당 요청 수만 소수 둘째 자리까지 출력하고 나머지는 정수로 반올림한다
+        if ($name -like '*_rps') { [math]::Round($value, 2) } else { [math]::Round($value) }
+    }
+    $queries.Keys -join "`t"
+    $values -join "`t"
+}
+
+if ($Script -eq 'detect-delay') {
     $metric = 'analysis_completion_detect_delay_seconds'
-    # increase()는 구간 끝을 보간하므로 건수가 정수가 아닐 수 있어 반올림한다. p50·p95는 히스토그램 구간 안에서 보간한 값이다
+    # 건수·평균은 구간 끝과 시작의 누적값 차이로 계산한다. increase()는 구간 양 끝으로 늘려 추정하므로 건수가 실제보다 조금 크게 나온다.
+    # p50·p95는 히스토그램 구간 안에서 보간한 값이다
+    $count = "(sum(${metric}_count) - (sum(${metric}_count offset $Range) or vector(0)))"
+    $sum = "(sum(${metric}_sum) - (sum(${metric}_sum offset $Range) or vector(0)))"
     $queries = [ordered]@{
-        count  = "sum(increase(${metric}_count[$Range]))"
-        avg_ms = "1000 * sum(increase(${metric}_sum[$Range])) / sum(increase(${metric}_count[$Range]))"
+        count  = $count
+        avg_ms = "1000 * $sum / $count"
         p50_ms = "1000 * histogram_quantile(0.5, sum by (le) (increase(${metric}_bucket[$Range])))"
         p95_ms = "1000 * histogram_quantile(0.95, sum by (le) (increase(${metric}_bucket[$Range])))"
         max_ms = "1000 * max(max_over_time(${metric}_max[$Range]))"
     }
-    Write-Host "> Prometheus(localhost:$port) $metric, 최근 $Range" -ForegroundColor DarkGray
-    $values = foreach ($name in $queries.Keys) {
-        $url = "http://localhost:$port/api/v1/query?query=$([uri]::EscapeDataString($queries[$name]))"
-        $result = (Invoke-RestMethod -Uri $url -TimeoutSec 5).data.result
-        if ($result) { [math]::Round([double]$result[0].value[1]) } else { 'NaN' }
+    Invoke-PrometheusQueries $queries $metric
+    exit 0
+}
+
+if ($Script -eq 'polling-stats') {
+    $uri = 'uri="/api/analysis/{requestId}/status"'
+    $unitSeconds = @{ s = 1; m = 60; h = 3600; d = 86400 }
+    $rangeSeconds = [int]$Range.Substring(0, $Range.Length - 1) * $unitSeconds[$Range.Substring($Range.Length - 1)]
+    # p50·p95는 Spring을 percentiles-histogram을 켜고 실행해야 나온다. 끄면 NaN이다
+    # 요청 수는 detect-delay와 같이 누적값 차이로 계산한다
+    $count = "(sum(http_server_requests_seconds_count{$uri}) - (sum(http_server_requests_seconds_count{$uri} offset $Range) or vector(0)))"
+    $non2xx = "((sum(http_server_requests_seconds_count{$uri,outcome!=`"SUCCESS`"}) or vector(0)) - (sum(http_server_requests_seconds_count{$uri,outcome!=`"SUCCESS`"} offset $Range) or vector(0)))"
+    $queries = [ordered]@{
+        status_count       = $count
+        status_rps         = "$count / $rangeSeconds"
+        status_non2xx      = $non2xx
+        status_p50_ms      = "1000 * histogram_quantile(0.5, sum by (le) (increase(http_server_requests_seconds_bucket{$uri}[$Range])))"
+        status_p95_ms      = "1000 * histogram_quantile(0.95, sum by (le) (increase(http_server_requests_seconds_bucket{$uri}[$Range])))"
+        hikari_active_max  = "max(max_over_time(hikaricp_connections_active[$Range]))"
+        hikari_pending_max = "max(max_over_time(hikaricp_connections_pending[$Range]))"
     }
-    $queries.Keys -join "`t"
-    $values -join "`t"
+    Invoke-PrometheusQueries $queries 'status API, HikariCP'
     exit 0
 }
 

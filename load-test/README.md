@@ -33,6 +33,7 @@ load-test/
     callback-overhead.js 콜백 처리 전후 성능 비교 (Mock AI normal / duplicate)
     read-apis.js         로그인이 필요한 조회 API 응답 시간 (코드 전후 비교)
     real-sample.js       실제 AI 서버로 분석을 차례로 실행 (OpenAI 비용 발생)
+    analysis-polling.js  폴링 전략별 상태 조회 요청 수와 완료 감지 지연 비교 (Mock AI normal, 실측 지연)
   results/     측정 결과 저장 (Git 커밋 제외)
     raw/          k6 요약 JSON 저장
   run.ps1      k6 실행 도우미 (Docker 명령 실행)
@@ -52,6 +53,7 @@ load-test/
 | `callback-overhead.js` | 분석 `ANALYSIS_COUNT`건(기본 100)을 `VUS`개(기본 20)로 나눠 요청하고 1초 간격으로 폴링하는 동안, 내 정보 조회(`GET /api/members/me`)를 초당 `OTHER_RATE`건(기본 5)씩 `DURATION_S`초(기본 40) 보낸다. 같은 조건으로 코드 전·후를 번갈아 돌려 비교한다 | 분석 e2e, 폴링(`analysis_status`)·`member_me`의 p95가 코드 전·후로 비슷한지. 콜백 처리 시간은 Spring의 `http_server_requests_seconds`로 본다(아래 참고) |
 | `signature-attacks.js` | 분석 1건을 요청해 받은 requestId로 1차 콜백을 경우마다 다르게 만들어 보낸다: 헤더 없음, nonce 없음, 301초 전 서명, 서명 뒤 본문 1바이트 변조, 다른 경로(`/fail`)의 서명 재사용, 다른 키로 서명, 가로챈 요청의 nonce만 바꿈, 정상, 정상 요청 재전송. 이어서 서명 없이 요약 API(`GET /api/swot/summary`)를 부른다 | 정상만 200이고 나머지는 401과 사유별 에러 코드(`INTERNAL401_1`~`4`)인지. 결과를 표로 출력한다. `.env`에 `INTERNAL_API_SECRET`이 필요하다 |
 | `real-sample.js` | 실제 AI 서버로 분석 `ANALYSIS_COUNT`건(기본 15)을 1 VU로 한 건씩 차례로 요청하고, 응답의 `pollingTime` 간격으로 끝날 때까지 폴링한다. 분석 사이에 `PAUSE_S`초(기본 10) 기다린다. 아래 「실제 AI 서버 실측」 참고 | `analysis_completed`가 `ANALYSIS_COUNT`인지. 끝난 뒤 `lt stage-durations`·`lt detect-delay -Range 40m`으로 단계별 소요 시간과 완료 감지 지연을 확인한다 |
+| `analysis-polling.js` | VU `VUS`개(기본 20)가 각자 매장 하나를 맡아 분석 요청 → 종료까지 폴링 → 같은 매장으로 다시 분석(`retry: true`)을 반복한다. VU마다 분석 1건으로 워밍업한 뒤(`WARMUP_MAX`, 기본 `150s`) `DURATION`(기본 `10m`) 동안 측정하고, 끝날 때 진행 중인 분석은 `GRACEFUL_STOP`(기본 `3m`) 안에서 끝까지 폴링한다. 측정 단계의 첫 분석은 VU마다 `STAGGER_S`초(기본 90) 안에서 고르게 늦춰 시작한다. `POLL_MODE=adaptive`(기본)면 응답의 `pollingTime`만큼, `fixed`면 `FIXED_MS`(기본 1000)마다 조회한다. 아래 「폴링 전략 비교」 참고 | 측정 단계(`scenario:main`)의 `polls_per_analysis`, `analysis_e2e_ms`, 상태 조회 요청 수(`http_reqs{name:analysis_status}`). 실패·시간 초과·거절이 0인지. 끝날 때 측정 단계 구간으로 `lt polling-stats`·`lt detect-delay` 명령을 출력한다 |
 | `read-apis.js` | 시드 매장 `STORE_COUNT`개(기본 20)를 돌아가며 반복을 초당 `RATE`번(기본 10)씩 `DURATION_S`초(기본 60) 시작한다. 반복마다 내 정보·내 매장·매장 상세·캐치프레이즈·SWOT 목록과 진단·실행 전략 목록과 상세·실행 노트 목록과 상세를 차례로 조회한다. 조회만 하므로 같은 데이터로 코드 전·후를 번갈아 돌려 비교한다. 매장마다 분석이 `COMPLETED`여야 한다(예: `lt callback-overhead`를 한 번 돌린 뒤) | 조회 API별 p50·p95가 코드 전·후로 비슷한지, `http_req_failed`가 0인지. 실행은 `lt scenarios/read-apis.js` |
 
 ## 준비
@@ -169,6 +171,8 @@ k6는 Docker 이미지 `grafana/k6:1.3.0`을 사용해 컨테이너 환경에서
 | `lt signature-attacks` | 서명 없는·위조·변조·재전송 요청이 거부되는지 확인하고 경우별 응답 코드표를 출력한다. Mock AI는 아무 모드나 `SIGN_SECRET`을 넣어 띄운다 |
 | `lt stage-durations` | 시드 매장 분석의 상태 이력(`analysis_status_history`)으로 상태 전이마다 건수·평균·p50·p90·최대(ms)를 출력한다. COMPLETED까지 간 분석의 전체 소요 시간과 가장 최근 분석 1건의 이력도 함께 출력한다 |
 | `lt detect-delay` | 완료 감지 지연(분석이 COMPLETED가 된 시각부터 폴링 API가 COMPLETED를 응답한 시각까지)을 Prometheus에서 조회해 건수·평균·p50·p95·최대(ms)를 출력한다. Spring이 메트릭 `analysis_completion_detect_delay_seconds`로 기록한다. `-Range`(기본 `1h`)로 지금부터 거슬러 올라갈 구간을 정하므로 측정 직후에 측정 시간보다 조금 길게 지정한다. p50·p95는 히스토그램 구간(0.1·0.25·0.5·0.75·1·1.5·2·3·4·5·6·8·10·15·20·30·60초) 안에서 보간한 값이다. COMPLETED를 응답할 때마다 기록하므로 완료 뒤에 같은 분석을 다시 조회하면 건수가 늘어난다 |
+| `lt polling-stats` | 상태 조회 API(`/api/analysis/{requestId}/status`)의 요청 수·초당 요청 수·2xx가 아닌 응답 수·p50·p95(ms)와 HikariCP active·pending 최대를 Prometheus에서 조회한다. `-Range`·`-At`은 `detect-delay`와 같다. p50·p95는 Spring을 `percentiles-histogram`을 켜고 실행해야 나온다 |
+| `lt analysis-polling` | 폴링 전략 비교. 아래 「폴링 전략 비교」 참고 |
 | `lt real-sample` | 실제 AI 서버로 분석을 차례로 실행한다. **OpenAI를 호출하므로 비용이 든다.** 아래 「실제 AI 서버 실측」 참고 |
 | `lt analysis-latency` | 분석 요청 응답 시간. Mock AI를 `normal`과 `sync`로 각각 띄워 두 번 돌린다. `sync`는 분석이 끝나야 응답하므로 Spring을 `AI_FASTAPI_READ_TIMEOUT=120s`로 띄운다 |
 
@@ -180,6 +184,8 @@ k6는 Docker 이미지 `grafana/k6:1.3.0`을 사용해 컨테이너 환경에서
 | `-Tag 이름` | 테스트 ID를 직접 지정. 기본값은 `<명령>-<월일>-<시분>` |
 | `-NoPrometheus` | Prometheus로 결과를 보내지 않음. 기본적으로 Prometheus가 켜져 있을 때만 자동으로 보낸다 |
 | `-NoSummary` | 요약 JSON을 `results/raw/`에 저장하지 않음 |
+| `-Range 구간` | `detect-delay`·`polling-stats`에서 조회할 구간. 예: `40m`, `915s` (기본 `1h`) |
+| `-At 유닉스초` | `detect-delay`·`polling-stats`에서 구간의 끝 시각. 주지 않으면 지금. `analysis-polling`이 끝날 때 출력하는 값을 그대로 사용한다 |
 | 그 외 | k6 옵션을 그대로 전달 |
 
 ### 종료 코드
@@ -212,6 +218,8 @@ docker run --rm -i --env-file load-test/.env -v "${PWD}/load-test:/load-test" -w
 | `ANALYSIS_COUNT`, `VUS` | 시나리오마다 다름 | `callback-race`, `analysis-latency`의 분석 건수와 동시 실행 수. 시드 계정·매장이 `ANALYSIS_COUNT`개 필요하다 |
 | `ANALYSIS_RATE`, `OTHER_RATE`, `DURATION_S` | `1`, `5`, `60` | `ai-hang`의 초당 분석 요청 수, 초당 내 정보 조회 수, 지속 시간(초) |
 | `INTERNAL_API_SECRET` | 없음 | `signature-attacks`가 정상·재전송 요청을 서명할 때 쓴다. Spring과 같은 값 |
+| `POLL_MODE`, `FIXED_MS`, `STRATEGY` | `adaptive`, `1000`, 자동 | `analysis-polling`의 폴링 방식, 고정 간격(ms), 결과에 남길 전략 이름 |
+| `DURATION`, `WARMUP_MAX`, `GRACEFUL_STOP`, `STAGGER_S` | `10m`, `150s`, `3m`, `90` | `analysis-polling`의 측정 시간, 워밍업 최대 시간, 측정이 끝난 뒤 진행 중인 분석을 기다리는 시간, 첫 분석을 늦추는 범위(초) |
 | `REQUEST_TIMEOUT` | `ai-hang` `60s`, `analysis-latency` `180s` | 분석 요청 HTTP 타임아웃(k6) |
 
 기본 설정에서는 다음 계정을 사용한다.
@@ -255,6 +263,24 @@ Tomcat 스레드 지표를 수집하려면 Spring 실행 시 `SERVER_TOMCAT_MBEA
 | 사용 중인 DB 커넥션 최대 | `max(max_over_time(hikaricp_connections_active[2m]))` |
 | 커넥션을 기다리는 요청 최대 | `max(max_over_time(hikaricp_connections_pending[2m]))` |
 | 바쁜 Tomcat 스레드 최대 | `max(max_over_time(tomcat_threads_busy_threads[2m]))` |
+
+## 폴링 전략 비교
+
+같은 부하(VU 수, 측정 시간, Mock AI 지연)에서 폴링 간격 전략만 바꿔 상태 조회 요청 수와 완료 감지 지연을 비교한다. 전략끼리 겹쳐 실행하지 않는다.
+
+| 전략 | Spring 기동 인수 | `lt analysis-polling -Vars` |
+| --- | --- | --- |
+| 고정 1초 | (아무 간격) | `POLL_MODE=fixed,FIXED_MS=1000` |
+| 고정 2초 | (아무 간격) | `POLL_MODE=fixed,FIXED_MS=2000` |
+| 적응형(이전 간격) | `--analysis.polling.interval-ms.REQUEST=2000 --analysis.polling.interval-ms.SWOT_PROCESSING=5000 --analysis.polling.interval-ms.ACTION_PLAN_PROCESSING=8000 --analysis.polling.interval-ms.ACTION_DETAIL_PROCESSING=1500` | `STRATEGY=adaptive-prev` |
+| 적응형(재산정, `application.yml` 기본값) | 없음 | `STRATEGY=adaptive-new` |
+
+1. Mock AI 서버를 `MOCK_MODE=normal`, 기본 지연(실측 p50 `5500,12300,64800,4300`, 지터 20%)으로 실행한다
+2. Spring을 `--management.metrics.distribution.percentiles-histogram.http.server.requests=true`와 위 기동 인수로 실행한다. 전략마다 새로 실행한다
+3. `lt reset-analyses`로 이전 분석을 지운다
+4. `lt analysis-polling -Vars ...`로 실행한다. 워밍업 2분 30초 + 측정 10분 + 남은 분석 약 2분이 걸린다
+5. 끝날 때 출력되는 `lt polling-stats -Range ... -At ...`과 `lt detect-delay -Range ... -At ...`을 실행해 측정 단계 구간의 서버 값을 저장한다. 같은 구간이라 나중에 실행해도 값이 같다
+6. 분석당 폴링 수와 e2e는 k6 요약의 `polls_per_analysis{scenario:main}`, `analysis_e2e_ms{scenario:main}`에서, 상태 조회 요청 수는 `http_reqs{scenario:main,name:analysis_status}`에서 확인한다. k6 값과 서버 값(`status_count`)은 모두 측정 단계 시작부터 남은 분석이 끝날 때까지를 센다. 두 값이 같은지 확인한다
 
 ## 서버 간 요청 서명
 

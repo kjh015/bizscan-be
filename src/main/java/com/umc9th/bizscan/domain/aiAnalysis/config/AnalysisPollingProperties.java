@@ -12,12 +12,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * 진행 상태별 다음 폴링까지의 간격(ms)을 설정한다.
- * 설정 파일에서 값을 읽으므로 코드를 변경하지 않고 간격 값만 바꿔 가며 동작을 비교할 수 있다.
+ * 진행 상태별 다음 폴링까지의 간격(ms)을 설정한다. 설정 파일에서 값을 읽으므로 코드를 변경하지 않고 간격 값만 바꿔 가며 동작을 비교할 수 있다.
  *
- * <p>완료 감지 지연은 마지막 단계({@link AnalysisStatus#ACTION_DETAIL_PROCESSING})의 폴링 간격에 가장 큰 영향을 받는다.
- * 앞 단계의 폴링 간격이 마지막 단계의 체류 시간보다 길면 마지막 단계를 한 번도 조회하지 못한 채 지나칠 수 있으며 이렇게 생긴 지연도 완료 감지 지연에 더해진다.
- * 반면 앞 단계의 폴링 간격이 마지막 단계의 체류 시간보다 짧으면 그 간격은 진행 상태 메시지가 갱신되는 시점에만 영향을 준다.
+ * <p>완료 감지 지연은 마지막 단계({@link AnalysisStatus#ACTION_DETAIL_PROCESSING})의 폴링 간격에 가장 큰 영향을 받는다. 앞 단계의
+ * 폴링 간격이 마지막 단계의 체류 시간보다 길면 마지막 단계를 한 번도 조회하지 못한 채 지나칠 수 있으며 이렇게 생긴 지연도 완료 감지 지연에 더해진다. 반면 앞 단계의 폴링
+ * 간격이 마지막 단계의 체류 시간보다 짧으면 그 간격은 진행 상태 메시지가 갱신되는 시점에만 영향을 준다.
  */
 @Getter
 @Setter
