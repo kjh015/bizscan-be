@@ -21,6 +21,8 @@ load-test/
     seed-stores.sql  매장 데이터 INSERT
     reset-analyses.sql  시드 매장의 분석 삭제 (측정을 다시 돌리기 전)
     check-callbacks.sql 시드 매장 분석의 저장 건수를 기대값과 비교
+  sql/         측정 결과 계산
+    stage-durations.sql 상태 이력으로 단계별 소요 시간 계산
   scenarios/   부하 테스트 시나리오
     smoke.js             기본 동작 확인
     callback-race.js     커밋 전 콜백 (Mock AI instant)
@@ -30,6 +32,7 @@ load-test/
     callback-late.js     폴링 시간 초과 뒤 늦은 4차 콜백 (Mock AI late)
     callback-overhead.js 콜백 처리 전후 성능 비교 (Mock AI normal / duplicate)
     read-apis.js         로그인이 필요한 조회 API 응답 시간 (코드 전후 비교)
+    real-sample.js       실제 AI 서버로 분석을 차례로 실행 (OpenAI 비용 발생)
   results/     측정 결과 저장 (Git 커밋 제외)
     raw/          k6 요약 JSON 저장
   run.ps1      k6 실행 도우미 (Docker 명령 실행)
@@ -48,6 +51,7 @@ load-test/
 | `callback-late.js` | 분석 `ANALYSIS_COUNT`건(기본 10)을 동시에 요청하고 폴링 시간 초과(5분)로 끝나기를 기다린 뒤, 4차 콜백이 온 다음인 `CHECK_AT_MS`(기본 360000, 요청 기준)에 다시 조회한다 | `status_changed_after_end`가 0인지(끝난 분석의 상태가 바뀌지 않는다). 세부 계획 저장 여부는 `lt check-callbacks`로 본다 |
 | `callback-overhead.js` | 분석 `ANALYSIS_COUNT`건(기본 100)을 `VUS`개(기본 20)로 나눠 요청하고 1초 간격으로 폴링하는 동안, 내 정보 조회(`GET /api/members/me`)를 초당 `OTHER_RATE`건(기본 5)씩 `DURATION_S`초(기본 40) 보낸다. 같은 조건으로 코드 전·후를 번갈아 돌려 비교한다 | 분석 e2e, 폴링(`analysis_status`)·`member_me`의 p95가 코드 전·후로 비슷한지. 콜백 처리 시간은 Spring의 `http_server_requests_seconds`로 본다(아래 참고) |
 | `signature-attacks.js` | 분석 1건을 요청해 받은 requestId로 1차 콜백을 경우마다 다르게 만들어 보낸다: 헤더 없음, nonce 없음, 301초 전 서명, 서명 뒤 본문 1바이트 변조, 다른 경로(`/fail`)의 서명 재사용, 다른 키로 서명, 가로챈 요청의 nonce만 바꿈, 정상, 정상 요청 재전송. 이어서 서명 없이 요약 API(`GET /api/swot/summary`)를 부른다 | 정상만 200이고 나머지는 401과 사유별 에러 코드(`INTERNAL401_1`~`4`)인지. 결과를 표로 출력한다. `.env`에 `INTERNAL_API_SECRET`이 필요하다 |
+| `real-sample.js` | 실제 AI 서버로 분석 `ANALYSIS_COUNT`건(기본 15)을 1 VU로 한 건씩 차례로 요청하고, 응답의 `pollingTime` 간격으로 끝날 때까지 폴링한다. 분석 사이에 `PAUSE_S`초(기본 10) 기다린다. 아래 「실제 AI 서버 실측」 참고 | `analysis_completed`가 `ANALYSIS_COUNT`인지. 끝난 뒤 `lt stage-durations`·`lt detect-delay -Range 40m`으로 단계별 소요 시간과 완료 감지 지연을 확인한다 |
 | `read-apis.js` | 시드 매장 `STORE_COUNT`개(기본 20)를 돌아가며 반복을 초당 `RATE`번(기본 10)씩 `DURATION_S`초(기본 60) 시작한다. 반복마다 내 정보·내 매장·매장 상세·캐치프레이즈·SWOT 목록과 진단·실행 전략 목록과 상세·실행 노트 목록과 상세를 차례로 조회한다. 조회만 하므로 같은 데이터로 코드 전·후를 번갈아 돌려 비교한다. 매장마다 분석이 `COMPLETED`여야 한다(예: `lt callback-overhead`를 한 번 돌린 뒤) | 조회 API별 p50·p95가 코드 전·후로 비슷한지, `http_req_failed`가 0인지. 실행은 `lt scenarios/read-apis.js` |
 
 ## 준비
@@ -163,6 +167,9 @@ k6는 Docker 이미지 `grafana/k6:1.3.0`을 사용해 컨테이너 환경에서
 | `lt callback-overhead` | 콜백 처리 전후 성능 비교. Mock AI를 `MOCK_MODE=normal`(또는 `duplicate`, `DUPLICATE_COUNT=2`·`3`), `STAGE_DELAYS_MS=500,1000,1000,1000`으로 띄운다. 콜백 p50·p95를 Prometheus로 보려면 Spring을 `--management.metrics.distribution.percentiles-histogram.http.server.requests=true`로 띄운다. 기계 상태가 바뀌는 영향을 줄이려고 전·후를 번갈아(전→후→전→후) 돌리고, 측정마다 먼저 `lt reset-analyses`를 실행한다 |
 | `lt check-callbacks` | 시드 매장의 분석마다 SWOT·전략·세부 계획 수를 세어 상태별 분석 수와 기대값(4·3·9)과 다른 분석 수를 출력한다 |
 | `lt signature-attacks` | 서명 없는·위조·변조·재전송 요청이 거부되는지 확인하고 경우별 응답 코드표를 출력한다. Mock AI는 아무 모드나 `SIGN_SECRET`을 넣어 띄운다 |
+| `lt stage-durations` | 시드 매장 분석의 상태 이력(`analysis_status_history`)으로 상태 전이마다 건수·평균·p50·p90·최대(ms)를 출력한다. COMPLETED까지 간 분석의 전체 소요 시간과 가장 최근 분석 1건의 이력도 함께 출력한다 |
+| `lt detect-delay` | 완료 감지 지연(분석이 COMPLETED가 된 시각부터 폴링 API가 COMPLETED를 응답한 시각까지)을 Prometheus에서 조회해 건수·평균·p50·p95·최대(ms)를 출력한다. Spring이 메트릭 `analysis_completion_detect_delay_seconds`로 기록한다. `-Range`(기본 `1h`)로 지금부터 거슬러 올라갈 구간을 정하므로 측정 직후에 측정 시간보다 조금 길게 지정한다. p50·p95는 히스토그램 구간(0.1·0.25·0.5·0.75·1·1.5·2·3·4·5·6·8·10·15·20·30·60초) 안에서 보간한 값이다. COMPLETED를 응답할 때마다 기록하므로 완료 뒤에 같은 분석을 다시 조회하면 건수가 늘어난다 |
+| `lt real-sample` | 실제 AI 서버로 분석을 차례로 실행한다. **OpenAI를 호출하므로 비용이 든다.** 아래 「실제 AI 서버 실측」 참고 |
 | `lt analysis-latency` | 분석 요청 응답 시간. Mock AI를 `normal`과 `sync`로 각각 띄워 두 번 돌린다. `sync`는 분석이 끝나야 응답하므로 Spring을 `AI_FASTAPI_READ_TIMEOUT=120s`로 띄운다 |
 
 ### 실행 옵션
@@ -279,3 +286,18 @@ $OutputEncoding = New-Object System.Text.UTF8Encoding $false
 ```powershell
 Get-Content -Raw -Encoding UTF8 src/main/resources/data/bizscan_dump.sql | docker compose -f load-test/infra/docker-compose.yml exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" --default-character-set=utf8mb4 "$MYSQL_DATABASE"'
 ```
+
+## 실제 AI 서버 실측
+
+Mock AI 서버의 단계별 지연(`STAGE_DELAYS_MS`)을 실제 값으로 맞추려면 실제 AI 서버로 분석을 몇 건 실행해 상태 이력을 남긴다. 분석이 겹치면 AI 서버가 다른 분석을 처리하느라 늦어진 시간이 섞이므로 한 건씩 차례로 실행한다.
+
+**비용:** 분석 1건에 채팅 모델 호출이 약 8회(SWOT 1, 캐치프레이즈 1, 후보 전략 1, 평가 1, 최종 선택 1, 세부 계획 = 선택된 전략 수, 보통 3) 발생한다. Qdrant가 켜져 있으면 SWOT 4항목의 임베딩 호출 4회가 더해진다. 15건이면 채팅 약 120회, 임베딩 최대 60회다.
+
+1. 위 「공공데이터」대로 덤프를 적용한다
+2. Mock AI 서버를 끄고 실제 AI 서버(`bizscan-ai`)를 8000 포트로 실행한다. `bizscan-ai/.env`에 OpenAI 키, `INTERNAL_API_SECRET`(Spring과 같은 값), `ALLOWED_CALLBACK_ORIGINS=http://localhost:8080`을 넣는다
+3. Spring을 실행하고 시드 계정·매장이 `ANALYSIS_COUNT`개 이상인지 확인한다(`lt seed-members -Vars ACCOUNT_COUNT=15`, `lt seed-stores`)
+4. `lt reset-analyses`로 이전 분석과 상태 이력을 지운다
+5. `lt smoke`로 1건이 COMPLETED가 되는지 먼저 확인한다
+6. `lt real-sample -Vars ANALYSIS_COUNT=15`로 실행한다. 분석 1건에 약 1~2분, 15건에 약 30분 걸린다
+7. `lt stage-durations`와 `lt detect-delay -Range 40m`의 출력을 그대로 저장한다. 다음 측정에서 `lt reset-analyses`를 실행하면 이력도 함께 지워진다
+8. 단계별 p50으로 Mock AI 서버의 `STAGE_DELAYS_MS`(요청 → 1차, 1차 → 2차, 2차 → 3차, 3차 → 4차)를, 단계별 편차로 `JITTER_PCT`를 정한다

@@ -49,7 +49,8 @@ if MOCK_MODE not in MODES:
     raise ValueError(f"MOCK_MODE는 {', '.join(MODES)} 중 하나다: {MOCK_MODE}")
 
 # 콜백마다 이만큼(ms) 기다렸다 보낸다: 요청 수신 → 1차, 1차 → 2차, 2차 → 3차, 3차 → 4차
-STAGE_DELAYS_MS = _delays_env("STAGE_DELAYS_MS", "3000,20000,15000,25000")
+# 기본값은 실제 AI 서버로 분석 15건을 차례로 실행해 측정한 단계별 p50이다
+STAGE_DELAYS_MS = _delays_env("STAGE_DELAYS_MS", "5500,12300,64800,4300")
 JITTER_PCT = _int_env("JITTER_PCT", 20)
 DUPLICATE_COUNT = _int_env("DUPLICATE_COUNT", 2)
 # late 모드에서 3차 → 4차 사이에 기다리는 시간이다. Spring의 폴링 타임아웃(생성 후 5분)을 넘기도록 기본값을 5분 30초로 설정한다

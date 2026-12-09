@@ -11,10 +11,12 @@ import com.umc9th.bizscan.domain.aiAnalysis.dto.response.CatchphraseResponse;
 import com.umc9th.bizscan.domain.aiAnalysis.dto.response.DiagnosisResponse;
 import com.umc9th.bizscan.domain.aiAnalysis.enums.AnalysisStatus;
 import com.umc9th.bizscan.domain.aiAnalysis.enums.SwotType;
+import com.umc9th.bizscan.domain.aiAnalysis.metrics.AnalysisMetrics;
 import com.umc9th.bizscan.domain.aiAnalysis.service.AiAnalysisCommandService;
 import com.umc9th.bizscan.domain.aiAnalysis.service.AiAnalysisQueryService;
 import com.umc9th.bizscan.global.apiPayload.code.ErrorCode;
 import com.umc9th.bizscan.global.apiPayload.exception.GeneralException;
+import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -36,6 +38,7 @@ public class AiAnalysisFacade {
   private final AiAnalysisQueryService aiAnalysisQueryService;
   private final AiAnalysisCommandService aiAnalysisCommandService;
   private final AiAnalysisClient aiAnalysisClient;
+  private final AnalysisMetrics analysisMetrics;
 
   // ===== 분석 요청·상태 =====
 
@@ -60,11 +63,17 @@ public class AiAnalysisFacade {
     return new AnalysisRequestResponse(requestId);
   }
 
-  /** 분석 상태 조회 (폴링 API). 진행 중인데 시간이 초과된 분석은 FAILED로 바꿔 반환한다 */
+  /**
+   * 분석 상태를 조회한다(폴링 API). 진행 중인데 시간이 초과된 분석은 FAILED로 바꿔 반환한다. COMPLETED를 응답할 때는 완료 감지 지연을 메트릭으로
+   * 기록한다. DB에는 쓰지 않으므로 폴링은 읽기 트랜잭션 하나로 끝난다.
+   */
   public AnalysisStatusResponse getAnalysisStatus(String requestId) {
     AnalysisProgress progress = aiAnalysisQueryService.getAnalysisProgress(requestId);
     if (progress.timedOut()) {
       progress = aiAnalysisCommandService.failIfTimedOut(requestId);
+    }
+    if (progress.status() == AnalysisStatus.COMPLETED) {
+      analysisMetrics.recordCompletionDetectDelay(progress.completedAt(), LocalDateTime.now());
     }
     return new AnalysisStatusResponse(
         progress.status(), progress.progressMessage(), calculatePoolingTime(progress.status()));

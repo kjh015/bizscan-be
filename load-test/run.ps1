@@ -13,6 +13,9 @@
 #   lt check-callbacks    시드 매장 분석의 저장 건수를 기대값과 비교한다
 #   lt callback-overhead  콜백 처리 전후 성능 비교 (Mock AI normal / duplicate)
 #   lt signature-attacks  서명 없는·위조·변조·재전송 요청이 거부되는지 확인 (.env에 INTERNAL_API_SECRET 필요)
+#   lt real-sample        실제 AI 서버로 분석을 차례로 실행한다 (OpenAI 비용이 든다)
+#   lt stage-durations    시드 매장 분석의 상태 이력으로 단계별 소요 시간을 계산한다
+#   lt detect-delay       완료 감지 지연을 Prometheus에서 조회한다 (-Range 40m: 지금부터 거슬러 올라갈 구간, 기본 1h)
 #   lt smoke -Vars ANALYSIS_TIMEOUT_MS=60000     환경 변수 추가 (여러 개는 쉼표로 구분한다)
 #
 # 자동으로 하는 것: testid 태그(<이름>-<월일>-<시분>), Prometheus가 켜져 있으면 결과 전송, 요약 JSON 저장(results/raw/)
@@ -29,6 +32,8 @@ param(
     # 요약 JSON(results/raw/)을 남기지 않는다
     [switch]$NoSummary,
     [string]$K6Image = 'grafana/k6:1.3.0',
+    # detect-delay에서 지금부터 거슬러 올라가 조회할 구간이다. Prometheus 구간 표기(30m, 1h 등)를 사용한다
+    [string]$Range = '1h',
     # 그 밖의 k6 옵션은 그대로 전달한다. 예: --vus 2
     [Parameter(ValueFromRemainingArguments = $true)][string[]]$K6Args
 )
@@ -47,12 +52,14 @@ $presets = @{
     'callback-late'    = @{ Path = 'scenarios/callback-late.js'; Vars = @() }
     'callback-overhead' = @{ Path = 'scenarios/callback-overhead.js'; Vars = @() }
     'signature-attacks' = @{ Path = 'scenarios/signature-attacks.js'; Vars = @() }
+    'real-sample'      = @{ Path = 'scenarios/real-sample.js'; Vars = @() }
 }
 # 이 이름들은 k6 대신 infra MySQL 컨테이너에서 SQL을 실행한다
 $sqlCommands = @{
     'seed-stores'    = 'seed/seed-stores.sql'
     'reset-analyses' = 'seed/reset-analyses.sql'
     'check-callbacks' = 'seed/check-callbacks.sql'
+    'stage-durations' = 'sql/stage-durations.sql'
 }
 
 function Read-EnvFile([string]$file) {
@@ -74,6 +81,33 @@ function Test-Url([string]$url) {
     } catch {
         return $false
     }
+}
+
+# detect-delay: Spring이 기록한 완료 감지 지연 메트릭을 infra Prometheus에서 조회한다
+if ($Script -eq 'detect-delay') {
+    if ($Range -notmatch '^\d+[smhd]$') {
+        throw "-Range는 30m, 1h처럼 숫자와 단위(s, m, h, d)로 지정한다: $Range"
+    }
+    $infraEnv = Read-EnvFile (Join-Path $root 'infra/.env')
+    $port = if ($infraEnv['PROMETHEUS_PORT']) { $infraEnv['PROMETHEUS_PORT'] } else { '9090' }
+    $metric = 'analysis_completion_detect_delay_seconds'
+    # increase()는 구간 끝을 보간하므로 건수가 정수가 아닐 수 있어 반올림한다. p50·p95는 히스토그램 구간 안에서 보간한 값이다
+    $queries = [ordered]@{
+        count  = "sum(increase(${metric}_count[$Range]))"
+        avg_ms = "1000 * sum(increase(${metric}_sum[$Range])) / sum(increase(${metric}_count[$Range]))"
+        p50_ms = "1000 * histogram_quantile(0.5, sum by (le) (increase(${metric}_bucket[$Range])))"
+        p95_ms = "1000 * histogram_quantile(0.95, sum by (le) (increase(${metric}_bucket[$Range])))"
+        max_ms = "1000 * max(max_over_time(${metric}_max[$Range]))"
+    }
+    Write-Host "> Prometheus(localhost:$port) $metric, 최근 $Range" -ForegroundColor DarkGray
+    $values = foreach ($name in $queries.Keys) {
+        $url = "http://localhost:$port/api/v1/query?query=$([uri]::EscapeDataString($queries[$name]))"
+        $result = (Invoke-RestMethod -Uri $url -TimeoutSec 5).data.result
+        if ($result) { [math]::Round([double]$result[0].value[1]) } else { 'NaN' }
+    }
+    $queries.Keys -join "`t"
+    $values -join "`t"
+    exit 0
 }
 
 $envFile = Join-Path $root '.env'

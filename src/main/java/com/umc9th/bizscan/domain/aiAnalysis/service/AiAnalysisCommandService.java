@@ -5,9 +5,11 @@ import com.umc9th.bizscan.domain.aiAnalysis.dto.request.FastApiAnalysisRequest;
 import com.umc9th.bizscan.domain.aiAnalysis.dto.response.AnalysisProgress;
 import com.umc9th.bizscan.domain.aiAnalysis.entity.Analysis;
 import com.umc9th.bizscan.domain.aiAnalysis.entity.AnalysisRequest;
+import com.umc9th.bizscan.domain.aiAnalysis.entity.AnalysisStatusHistory;
 import com.umc9th.bizscan.domain.aiAnalysis.enums.AnalysisStatus;
 import com.umc9th.bizscan.domain.aiAnalysis.repository.AnalysisRepository;
 import com.umc9th.bizscan.domain.aiAnalysis.repository.AnalysisRequestRepository;
+import com.umc9th.bizscan.domain.aiAnalysis.repository.AnalysisStatusHistoryRepository;
 import com.umc9th.bizscan.domain.store.entity.Store;
 import com.umc9th.bizscan.domain.store.entity.StoreTag;
 import com.umc9th.bizscan.domain.store.repository.StoreRepository;
@@ -36,6 +38,7 @@ public class AiAnalysisCommandService {
   private final StoreTagRepository storeTagRepository;
   private final AnalysisRepository analysisRepository;
   private final AnalysisRequestRepository analysisRequestRepository;
+  private final AnalysisStatusHistoryRepository analysisStatusHistoryRepository;
 
   @Value("${ai.callback.base-url}")
   private String callbackBaseUrl;
@@ -96,16 +99,8 @@ public class AiAnalysisCommandService {
 
     analysisRepository.save(analysis);
 
-    // 2. 분석 요청 상태 저장
-    AnalysisRequest request =
-        AnalysisRequest.builder()
-            .requestId(requestId)
-            .analysis(analysis) // 추가: store -> analysis 변경
-            .status(AnalysisStatus.REQUEST)
-            .progressMessage(AnalysisStatus.REQUEST.getProgressMessage())
-            .build();
-
-    analysisRequestRepository.save(request);
+    // 2. 분석 요청 상태 저장 (REQUEST 이력도 함께 저장된다)
+    analysisRequestRepository.save(AnalysisRequest.request(requestId, analysis));
 
     // 3. FastAPI 요청 DTO 생성 (지연 로딩되는 매장 정보를 읽으므로 트랜잭션 안에서 만든다)
     return toFastApiRequest(store, storeTags, requestId);
@@ -121,20 +116,24 @@ public class AiAnalysisCommandService {
 
   /**
    * 시간이 초과된 분석 요청을 FAILED로 저장한다. 조회한 뒤에 콜백이 상태를 바꿨을 수 있으므로 엔티티를 읽고 바꾸지 않고 조건부 UPDATE로 바꾼다. 콜백이 행을
-   * 잠그고 있으면 그 트랜잭션이 끝난 뒤의 상태로 판정한다.
+   * 잠그고 있으면 그 트랜잭션이 끝난 뒤의 상태로 판정한다. 엔티티를 거치지 않으므로 상태 이력은 여기서 직접 저장한다.
    */
   @Transactional
   public AnalysisProgress failIfTimedOut(String requestId) {
     LocalDateTime now = LocalDateTime.now();
-    analysisRequestRepository.failIfInProgressAndCreatedBefore(
-        requestId,
-        AnalysisRequest.timeoutDeadline(now),
-        AnalysisStatus.FAILED.getProgressMessage(),
-        now);
+    int failed =
+        analysisRequestRepository.failIfInProgressAndCreatedBefore(
+            requestId,
+            AnalysisRequest.timeoutDeadline(now),
+            AnalysisStatus.FAILED.getProgressMessage(),
+            now);
     AnalysisRequest request =
         analysisRequestRepository
             .findByRequestId(requestId)
             .orElseThrow(() -> new GeneralException(ErrorCode.ANALYSIS_REQUEST_NOT_FOUND));
+    if (failed > 0) {
+      analysisStatusHistoryRepository.save(AnalysisStatusHistory.of(request, now));
+    }
     return AnalysisProgress.of(request, now);
   }
 
