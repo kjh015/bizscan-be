@@ -22,8 +22,8 @@ import org.springframework.transaction.annotation.Transactional;
  * AI 서버의 콜백을 받아 결과를 저장하고 분석 상태를 바꾼다.
  *
  * <p>AI 서버는 타임아웃·5xx면 같은 콜백을 다시 보내므로 같은 콜백이 여러 번, 동시에 올 수 있다. 분석이 폴링 시간 초과로 끝난 뒤에 늦게 올 수도 있다. 그래서 각
- * 메서드는 분석 요청 행을 잠그고 {@link AnalysisRequest#advanceTo}로 상태를 먼저 바꿔 본 뒤, 바뀐 경우에만 결과를 저장한다. 바뀌지 않으면 이미
- * 처리했거나 끝난 분석의 콜백이므로 저장하지 않고 정상 응답한다(4xx를 받으면 AI 서버가 fail 콜백을 보낸다).
+ * 메서드는 분석 요청 행을 잠그고 {@link AnalysisRequest#advanceTo}로 먼저 상태 변경을 시도한 뒤, 바뀐 경우에만 결과를 저장한다. 바뀌지 않으면
+ * 이미 처리했거나 끝난 분석의 콜백이므로 저장하지 않고 정상 응답한다(4xx를 받으면 AI 서버가 fail 콜백을 보낸다).
  */
 @Slf4j
 @Service
@@ -168,7 +168,7 @@ public class CallbackService {
     };
   }
 
-  /** 실패 콜백을 받는다. 진행 중인 분석만 FAILED로 바꾸고, 이미 끝난 분석은 그대로 둔다 */
+  /** 실패 콜백을 받는다. 진행 중인 분석만 FAILED로 바꾸고, 이미 끝난 분석은 변경하지 않는다 */
   @Transactional
   public void failAnalysis(CommonCallback request) {
     AnalysisRequest analysisRequest = lock(request.requestId());
@@ -192,7 +192,7 @@ public class CallbackService {
             });
   }
 
-  /** 상태를 바꿔 보고, 바꾸지 못하면 무시한 콜백으로 로그를 남기고 false를 돌려준다 */
+  /** 상태 변경을 시도하고, 변경하지 못하면 무시한 콜백으로 로그를 남기고 false를 반환한다 */
   private boolean advance(AnalysisRequest analysisRequest, AnalysisStatus target) {
     AnalysisStatus current = analysisRequest.getStatus();
     if (analysisRequest.advanceTo(target)) {
@@ -206,7 +206,7 @@ public class CallbackService {
     return false;
   }
 
-  /** 1·2차 콜백의 상태 문자열을 목표 상태로 바꾼다. 두 상태가 아니면 null을 돌려준다 */
+  /** 1·2차 콜백의 상태 문자열을 목표 상태로 바꾼다. 두 상태가 아니면 null을 반환한다 */
   private AnalysisStatus swotCallbackTarget(String status) {
     if ("SWOT_PROCESSING".equals(status)) {
       return AnalysisStatus.SWOT_PROCESSING;

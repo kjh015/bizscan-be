@@ -1,22 +1,27 @@
 """Mock AI 서버 (bizscan-ai 대역).
 
-실제 FastAPI(bizscan-ai) 대신 Spring의 ai.fastapi.base-url(로컬 http://localhost:8000)에 띄운다.
+실제 FastAPI(bizscan-ai) 대신 Spring의 ai.fastapi.base-url(로컬 http://localhost:8000)에서 실행한다.
 OpenAI를 부르지 않고, 단계별 지연 뒤 실제와 같은 형식의 콜백 1~4차를 Spring으로 보낸다.
 
 콜백 전송은 실제 서버의 send_callback(app/utils/http_utils.py)을 흉내 낸다.
   - 최대 3번 시도, 네트워크 오류·5xx만 재시도(2초씩 대기), 4xx는 재시도하지 않는다
+  - SIGN_SECRET이 있으면 시도마다 새 시각·nonce로 서명 헤더를 추가한다(실제 서버의 app/utils/signing.py와 같은 규격)
   - 콜백이 최종 실패하면 fail 콜백을 한 번 보내고 흐름을 멈춘다
 
-모드는 환경 변수 MOCK_MODE로 고른다. README.md 참고.
+모드는 환경 변수 MOCK_MODE로 선택한다. README.md 참고.
 """
 
 import asyncio
 import copy
+import hashlib
+import hmac
 import json
 import logging
 import os
 import random
+import secrets
 import sys
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -47,13 +52,15 @@ if MOCK_MODE not in MODES:
 STAGE_DELAYS_MS = _delays_env("STAGE_DELAYS_MS", "3000,20000,15000,25000")
 JITTER_PCT = _int_env("JITTER_PCT", 20)
 DUPLICATE_COUNT = _int_env("DUPLICATE_COUNT", 2)
-# late 모드에서 3차 → 4차 사이에 기다리는 시간이다. Spring의 폴링 타임아웃(생성 후 5분)을 넘기도록 기본값을 5분 30초로 둔다
+# late 모드에서 3차 → 4차 사이에 기다리는 시간이다. Spring의 폴링 타임아웃(생성 후 5분)을 넘기도록 기본값을 5분 30초로 설정한다
 LATE_DELAY_MS = _int_env("LATE_DELAY_MS", 330_000)
 CALLBACK_TIMEOUT_S = _int_env("CALLBACK_TIMEOUT_S", 60)
+# Spring의 internal-api.secret과 같은 값이다. 없으면 서명하지 않는다(서명을 검증하는 Spring은 401로 거부한다)
+SIGN_SECRET = os.getenv("SIGN_SECRET", "").encode("utf-8")
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
-# Windows에서 로그를 파일로 돌리면 콘솔 코드 페이지(cp949)로 써져 한글이 깨진다. UTF-8로 고정한다
+# Windows에서 로그를 파일로 리다이렉트하면 콘솔 코드 페이지(cp949)로 기록돼 한글이 깨진다. UTF-8로 고정한다
 sys.stderr.reconfigure(encoding="utf-8")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("mock-ai")
@@ -73,7 +80,7 @@ FIXTURES = {
     "fail": _load("callback-fail.json"),
 }
 
-# 단계마다 (픽스처, 콜백 URL 필드)를 둔다. 순서가 1~4차다
+# 단계마다 (픽스처, 콜백 URL 필드)를 정의한다. 순서가 1~4차다
 STAGES = (
     ("swot_start", "swotCallbackUrl"),
     ("swot_result", "swotCallbackUrl"),
@@ -96,12 +103,13 @@ async def lifespan(_: FastAPI):
     global client
     client = httpx.AsyncClient(timeout=CALLBACK_TIMEOUT_S)
     log.info(
-        "mock-ai 시작: mode=%s delays=%s jitter=%d%% duplicate=%d late=%dms",
+        "mock-ai 시작: mode=%s delays=%s jitter=%d%% duplicate=%d late=%dms signed=%s",
         MOCK_MODE,
         STAGE_DELAYS_MS,
         JITTER_PCT,
         DUPLICATE_COUNT,
         LATE_DELAY_MS,
+        bool(SIGN_SECRET),
     )
     yield
     await client.aclose()
@@ -118,6 +126,20 @@ class CallbackServerError(Exception):
     """Spring이 5xx로 응답한 콜백. 재시도한다"""
 
 
+def _signed_headers(url: str, body: bytes) -> dict:
+    """POST 요청의 서명 헤더를 지금 시각과 새 nonce로 만든다. 콜백 URL에는 query가 없으므로 정렬한 query 자리는 빈 문자열이다"""
+    timestamp = int(time.time())
+    nonce = secrets.token_hex(16)
+    path = httpx.URL(url).raw_path.decode("ascii").partition("?")[0]
+    canonical = "\n".join([str(timestamp), nonce, "POST", path, "", hashlib.sha256(body).hexdigest()])
+    signature = hmac.new(SIGN_SECRET, canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+    return {
+        "X-Bizscan-Timestamp": str(timestamp),
+        "X-Bizscan-Nonce": nonce,
+        "X-Bizscan-Signature": "v1=" + signature,
+    }
+
+
 def _body(fixture: str, request_id: str) -> dict:
     body = copy.deepcopy(FIXTURES[fixture])
     body["request_id"] = request_id
@@ -127,9 +149,14 @@ def _body(fixture: str, request_id: str) -> dict:
 async def _post_with_retry(url: str, body: dict, label: str) -> None:
     """send_callback 흉내: 3번 시도, 네트워크 오류·5xx만 재시도"""
     rid = body["request_id"]
+    content = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     for attempt in range(1, 4):
+        headers = {"Content-Type": "application/json"}
+        if SIGN_SECRET:
+            # 시도마다, 복제마다 새 nonce로 서명하므로 같은 초에 같은 본문을 보내도 재전송으로 거부되지 않는다
+            headers |= _signed_headers(url, content)
         try:
-            res = await client.post(url, json=body)
+            res = await client.post(url, content=content, headers=headers)
             log.info("callback %s rid=%s attempt=%d -> %d", label, rid, attempt, res.status_code)
             if res.status_code >= 500:
                 raise CallbackServerError(res.status_code)
@@ -149,7 +176,7 @@ async def _send_stage(stage: int, payload: dict) -> None:
     body = _body(fixture, payload["requestId"])
     label = f"stage{stage}({fixture})"
     if MOCK_MODE == "duplicate":
-        # 같은 콜백을 동시에 여러 번 보낸다. 하나라도 실패하면 실패로 본다
+        # 같은 콜백을 동시에 여러 번 보낸다. 하나라도 실패하면 실패로 처리한다
         results = await asyncio.gather(
             *(_post_with_retry(payload[url_field], body, label) for _ in range(DUPLICATE_COUNT)),
             return_exceptions=True,
@@ -177,7 +204,7 @@ def _delay_s(stage: int) -> float:
 
 
 async def _run_stages(payload: dict, start: int = 1, first_delay: bool = True) -> None:
-    """start차부터 4차까지 지연을 두고 보낸다. 실패하면 fail 콜백을 보내고 멈춘다"""
+    """start차부터 4차까지 단계 사이에 지연을 넣어 보낸다. 실패하면 fail 콜백을 보내고 멈춘다"""
     try:
         for stage in range(start, 5):
             if stage != start or first_delay:
@@ -242,4 +269,5 @@ async def health():
         "jitterPct": JITTER_PCT,
         "duplicateCount": DUPLICATE_COUNT,
         "lateDelayMs": LATE_DELAY_MS,
+        "signed": bool(SIGN_SECRET),
     }

@@ -28,7 +28,8 @@ Spring POST /api/analysis ─▶ mock-ai 즉시 200 응답
 - **최종 실패 처리**: 콜백 전송이 최종 실패하면 fail 콜백을 한 번 전송하고 처리를 중단한다.
 - **콜백 데이터**: `fixtures/*.json` 파일을 사용하며, 요청마다 `request_id`만 변경한다. Spring DTO와의 호환 여부는 Spring 단위 테스트인 `MockAiCallbackContractTest`에서 검증한다.
 - **전략 ID 일치**: 4차 콜백의 `id`는 3차 콜백에서 전달한 `id`와 같아야 한다. 해당 값은 Spring의 `ActionPlan.aiRefId`에 매핑된다.
-- **로그**: `requestId`, 단계, 응답 코드만 기록하며 콜백 본문은 로그에 남기지 않는다.
+- **로그**: `requestId`, 단계, 응답 코드만 기록하며 콜백 본문과 서명값은 로그에 남기지 않는다.
+- **서명**: Spring은 콜백을 서명한 요청만 받는다. `SIGN_SECRET`에 Spring과 같은 키를 넣어야 콜백이 401로 거부되지 않는다. 서명 규격은 `load-test/README.md`의 「서버 간 요청 서명」에 있다. Spring이 보내는 분석 요청의 서명은 확인하지 않는다(실제 AI 서버는 확인한다).
 
 ## 환경 변수
 
@@ -40,6 +41,7 @@ Spring POST /api/analysis ─▶ mock-ai 즉시 200 응답
 | `DUPLICATE_COUNT` | `2` | `duplicate` 모드에서 동일한 콜백을 동시에 전송할 횟수 |
 | `LATE_DELAY_MS` | `330000` | `late` 모드에서 3차 콜백 이후 4차 콜백을 전송하기까지의 지연 시간(ms). 기본값은 Spring의 폴링 타임아웃(요청 생성 후 5분)을 초과하는 5분 30초다. 이 값에도 `JITTER_PCT`가 적용되므로, 4차 콜백이 확실히 타임아웃 뒤에 도착하게 하려면 `JITTER_PCT=0`으로 실행한다. 테스트 시에는 더 짧게 설정할 수 있다 |
 | `CALLBACK_TIMEOUT_S` | `60` | 콜백 HTTP 요청 타임아웃(초). 실제 서버와 동일하다. |
+| `SIGN_SECRET` | 없음 | Spring의 `INTERNAL_API_SECRET`과 같은 값. 있으면 콜백마다 서명 헤더(`X-Bizscan-Timestamp`, `X-Bizscan-Nonce`, `X-Bizscan-Signature`)를 붙인다. 시도마다, `duplicate` 모드의 복제마다 새 nonce로 서명하므로 같은 초에 같은 본문을 보내도 재전송으로 거부되지 않는다. **Spring은 서명 없는 콜백을 401로 거부하므로 지금은 꼭 넣는다** |
 
 ## 실행 모드
 
@@ -72,6 +74,7 @@ uv run uvicorn main:app --port 8000
 PowerShell에서 실행 모드와 단계별 지연 시간을 변경할 수 있다.
 
 ```powershell
+$env:SIGN_SECRET='<Spring의 INTERNAL_API_SECRET과 같은 값>'
 $env:MOCK_MODE='instant'
 $env:STAGE_DELAYS_MS='500,1000,1000,1000'
 
@@ -95,7 +98,7 @@ docker build -t bizscan-mock-ai load-test/mock-ai
 **컨테이너 실행**
 
 ```powershell
-docker run --rm -p 8000:8000 -e MOCK_MODE=normal bizscan-mock-ai
+docker run --rm -p 8000:8000 -e MOCK_MODE=normal -e SIGN_SECRET bizscan-mock-ai
 ```
 
 **콜백 주소 설정**

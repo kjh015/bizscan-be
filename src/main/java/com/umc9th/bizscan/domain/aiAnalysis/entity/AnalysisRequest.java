@@ -16,7 +16,7 @@ import org.hibernate.annotations.OnDeleteAction;
 @SuperBuilder
 public class AnalysisRequest extends BaseEntity {
 
-  /** 진행 중인 분석이 이 시간(분)을 넘기면 실패로 본다. 폴링할 때 확인한다 */
+  /** 진행 중인 분석이 이 시간(분)을 넘기면 실패로 간주한다. 폴링할 때 확인한다 */
   public static final long TIMEOUT_MINUTES = 5;
 
   @Id
@@ -57,13 +57,13 @@ public class AnalysisRequest extends BaseEntity {
   //  }
 
   /**
-   * 상태를 {@code target}으로 바꾸고, 실제로 바꿨으면 true를 돌려준다. 같은 콜백이 다시 오거나 늦게 와도 상태가 되돌아가지 않도록 상태 변경은 모두 이
+   * 상태를 {@code target}으로 바꾸고, 실제로 바꿨으면 true를 반환한다. 같은 콜백이 다시 오거나 늦게 와도 상태가 되돌아가지 않도록 상태 변경은 모두 이
    * 메서드로 한다.
    *
    * <ul>
    *   <li>이미 끝난 분석(COMPLETED, FAILED)이면 바꾸지 않는다
    *   <li>진행 중이면 FAILED로는 언제든 바꾼다
-   *   <li>진행 중이면 지금보다 뒤 단계로만 바꾼다. 같거나 앞 단계는 이미 처리한 콜백으로 본다. 단계를 건너뛰는 것은 허용한다(1차 콜백은 데이터가 없어 유실되어도
+   *   <li>진행 중이면 지금보다 뒤 단계로만 바꾼다. 같거나 앞 단계는 이미 처리한 콜백으로 간주한다. 단계를 건너뛰는 것은 허용한다(1차 콜백은 데이터가 없어 유실되어도
    *       된다)
    * </ul>
    */
@@ -82,7 +82,7 @@ public class AnalysisRequest extends BaseEntity {
     return true;
   }
 
-  /** 진행 중인데 생성 후 {@link #TIMEOUT_MINUTES}분이 지났으면 true를 돌려준다. AI 서버의 콜백이 끊긴 분석은 이 기준으로 정리한다 */
+  /** 진행 중인데 생성 후 {@link #TIMEOUT_MINUTES}분이 지났으면 true를 반환한다. AI 서버의 콜백이 끊긴 분석은 이 기준으로 정리한다 */
   public boolean isTimedOut(LocalDateTime now) {
     return !status.isTerminal() && getCreatedAt().isBefore(timeoutDeadline(now));
   }

@@ -34,10 +34,10 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 /**
- * 분석 요청 API가 AI 서버 응답을 기다리는 동안 DB 커넥션을 잡고 있지 않은지 확인한다.
+ * 분석 요청 API가 AI 서버 응답을 기다리는 동안 DB 커넥션을 점유하지 않는지 확인한다.
  *
- * <p>서비스를 직접 부르면 웹 요청 범위의 영속성 컨텍스트(Open Session In View)가 없어 이 문제가 보이지 않는다. 그래서 실제 HTTP로 API를 호출한다.
- * AI 서버가 응답하지 않는 동안 요청마다 커넥션이 하나씩 묶이면, 동시 요청이 풀 크기를 넘을 때 콜백과 다른 API가 커넥션을 얻지 못한다.
+ * <p>서비스를 직접 호출하면 웹 요청 범위의 영속성 컨텍스트(Open Session In View)가 없어 이 문제가 보이지 않는다. 그래서 실제 HTTP로 API를
+ * 호출한다. AI 서버가 응답하지 않는 동안 요청마다 커넥션을 하나씩 점유하면, 동시 요청이 풀 크기를 넘을 때 콜백과 다른 API가 커넥션을 얻지 못한다.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class AnalysisRequestConnectionIntegrationTest extends IntegrationTestSupport {
@@ -63,7 +63,7 @@ class AnalysisRequestConnectionIntegrationTest extends IntegrationTestSupport {
   }
 
   @Test
-  @DisplayName("분석 요청 API는 AI 서버 응답을 기다리는 동안 DB 커넥션을 잡고 있지 않는다")
+  @DisplayName("분석 요청 API는 AI 서버 응답을 기다리는 동안 DB 커넥션을 점유하지 않는다")
   void analyzeStoreHoldsNoConnectionWhileWaitingForAiServer() throws Exception {
     // given
     Member member = memberRepository.save(MemberFixture.member());

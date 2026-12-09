@@ -13,6 +13,7 @@ import com.umc9th.bizscan.domain.member.repository.MemberRepository;
 import com.umc9th.bizscan.domain.store.entity.Store;
 import com.umc9th.bizscan.domain.store.repository.StoreRepository;
 import com.umc9th.bizscan.testsupport.IntegrationTestSupport;
+import com.umc9th.bizscan.testsupport.InternalApiRequests;
 import com.umc9th.bizscan.testsupport.fixture.AnalysisFixture;
 import com.umc9th.bizscan.testsupport.fixture.CallbackFixture;
 import com.umc9th.bizscan.testsupport.fixture.MemberFixture;
@@ -27,7 +28,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
@@ -175,8 +175,7 @@ class CallbackIdempotencyIntegrationTest extends IntegrationTestSupport {
   }
 
   private int post(String path, String body) {
-    HttpHeaders headers = new HttpHeaders();
-    headers.setContentType(MediaType.APPLICATION_JSON);
+    HttpHeaders headers = InternalApiRequests.signedJsonHeaders(path, body);
     return restTemplate
         .postForEntity(path, new HttpEntity<>(body, headers), String.class)
         .getStatusCode()

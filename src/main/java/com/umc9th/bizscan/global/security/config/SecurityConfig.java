@@ -4,6 +4,11 @@ import com.umc9th.bizscan.global.security.exception.JwtAccessDeniedHandler;
 import com.umc9th.bizscan.global.security.exception.JwtAuthenticationEntryPoint;
 import com.umc9th.bizscan.global.security.filter.JwtAuthenticationFilter;
 import com.umc9th.bizscan.global.security.filter.JwtExceptionFilter;
+import com.umc9th.bizscan.global.security.internal.InternalApiNonceRepository;
+import com.umc9th.bizscan.global.security.internal.InternalApiProperties;
+import com.umc9th.bizscan.global.security.internal.InternalApiSignatureFilter;
+import com.umc9th.bizscan.global.security.internal.InternalApiSigner;
+import java.time.Clock;
 import java.util.Arrays;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -28,8 +33,6 @@ public class SecurityConfig {
     "/api/tokens/duplication/login-id",
     "/api/tokens/duplication/nickname",
     "/health",
-    "/api/analysis/callback/**",
-    "/api/swot/summary",
     "/swagger-ui/**",
     "/swagger-resources/**",
     "/v3/api-docs/**",
@@ -42,14 +45,25 @@ public class SecurityConfig {
       JwtAuthenticationFilter jwtAuthenticationFilter,
       JwtExceptionFilter jwtExceptionFilter,
       JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint,
-      JwtAccessDeniedHandler jwtAccessDeniedHandler)
+      JwtAccessDeniedHandler jwtAccessDeniedHandler,
+      InternalApiSigner internalApiSigner,
+      InternalApiNonceRepository internalApiNonceRepository,
+      InternalApiProperties internalApiProperties)
       throws Exception {
     http.csrf(AbstractHttpConfigurer::disable)
         .cors(cors -> cors.configurationSource(corsConfigurationSource()))
         .sessionManagement(
             session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .authorizeHttpRequests(
-            auth -> auth.requestMatchers(allowUris).permitAll().anyRequest().authenticated())
+            auth ->
+                auth
+                    // AI 서버만 호출하는 API는 서명 필터를 통과해 역할을 받은 요청만 허용한다
+                    .requestMatchers(InternalApiSignatureFilter.PROTECTED)
+                    .hasRole(InternalApiSignatureFilter.ROLE)
+                    .requestMatchers(allowUris)
+                    .permitAll()
+                    .anyRequest()
+                    .authenticated())
         .formLogin(AbstractHttpConfigurer::disable)
         .exceptionHandling(
             handler ->
@@ -60,6 +74,14 @@ public class SecurityConfig {
 
     http.addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
     http.addFilterBefore(jwtExceptionFilter, JwtAuthenticationFilter.class);
+    // 콜백·요약 API는 JWT 대신 서명으로 인증하므로 서명을 JWT 필터보다 먼저 확인한다
+    http.addFilterBefore(
+        new InternalApiSignatureFilter(
+            internalApiSigner,
+            internalApiNonceRepository,
+            internalApiProperties,
+            Clock.systemUTC()),
+        JwtExceptionFilter.class);
 
     return http.build();
   }

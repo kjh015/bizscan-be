@@ -23,10 +23,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 분석 요청을 DB에 쓴다. AI 서버는 부르지 않는다.
+ * 분석 요청을 DB에 저장한다. AI 서버는 호출하지 않는다.
  *
- * <p>{@code AiAnalysisFacade#analyzeStore}가 {@link #create}가 커밋된 뒤에 AI 서버를 부르고, 실패하면 {@link
- * #markFailed}를 부른다.
+ * <p>{@code AiAnalysisFacade#analyzeStore}가 {@link #create}가 커밋된 뒤에 AI 서버를 호출하고, 실패하면 {@link
+ * #markFailed}를 호출한다.
  */
 @Service
 @RequiredArgsConstructor
@@ -40,7 +40,7 @@ public class AiAnalysisCommandService {
   @Value("${ai.callback.base-url}")
   private String callbackBaseUrl;
 
-  /** 매장·소유자를 검사하고 분석과 분석 요청(REQUEST)을 저장한 뒤, AI 서버에 보낼 요청을 만들어 돌려준다 */
+  /** 매장·소유자를 검사하고 분석과 분석 요청(REQUEST)을 저장한 뒤, AI 서버에 보낼 요청을 만들어 반환한다 */
   @Transactional
   public FastApiAnalysisRequest create(AnalysisReqDTO.AiAnalysisDTO dto, String email) {
     Long storeId = dto.storeId();

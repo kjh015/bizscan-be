@@ -76,11 +76,11 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-testcontainers'
     testImplementation 'org.testcontainers:junit-jupiter'
     testImplementation 'org.testcontainers:mysql'
-    // Spring Boot가 버전을 관리하지 않는다. SocketPolicy.NO_RESPONSE 등 4.x API를 쓴다
+    // Spring Boot가 버전을 관리하지 않는다. SocketPolicy.NO_RESPONSE 등 4.x API를 사용한다
     testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
 }
 
-// MySQL·Redis를 Testcontainers로 띄우는 테스트는 @Tag("integration")을 붙인다.
+// MySQL·Redis를 Testcontainers로 실행하는 테스트에는 @Tag("integration")을 지정한다.
 // test는 Docker 없이 도는 단위 테스트만, integrationTest는 통합 테스트만 실행한다.
 tasks.withType(Test).configureEach {
     useJUnitPlatform {
@@ -92,7 +92,7 @@ tasks.withType(Test).configureEach {
     }
 }
 
-// MockAiCallbackContractTest가 Mock AI 서버의 콜백 픽스처를 읽는다. 픽스처만 바뀌어도 테스트를 다시 돌리게 입력으로 등록한다
+// MockAiCallbackContractTest가 Mock AI 서버의 콜백 픽스처를 읽는다. 픽스처만 바뀌어도 테스트를 다시 실행하도록 입력으로 등록한다
 tasks.named('test') {
     inputs.dir('load-test/mock-ai/fixtures').withPropertyName('mockAiFixtures').withPathSensitivity(PathSensitivity.RELATIVE)
 }

@@ -1,19 +1,19 @@
-// ai-hang: AI 서버가 요청을 받고 응답하지 않을 때, 분석 요청과 무관한 API까지 영향을 받는지 본다.
+// ai-hang: AI 서버가 요청을 받고 응답하지 않을 때, 분석 요청과 무관한 API까지 영향을 받는지 확인한다.
 //
 // 두 시나리오를 동시에 실행한다.
 //   analysis: 매장마다 한 번씩, 초당 ANALYSIS_RATE건의 분석 요청을 DURATION_S초 동안 보낸다
 //   other:    내 정보 조회(GET /api/members/me, DB 조회)를 초당 OTHER_RATE건씩 같은 시간 동안 보낸다
 //
 // 준비:
-//   - Mock AI 서버를 MOCK_MODE=hang으로 띄운다
-//   - 시드 계정·매장을 ANALYSIS_RATE × DURATION_S개씩 만든다 (계정 하나에 매장 하나를 쓴다)
+//   - Mock AI 서버를 MOCK_MODE=hang으로 실행한다
+//   - 시드 계정·매장을 ANALYSIS_RATE × DURATION_S개씩 만든다 (계정 하나에 매장 하나를 사용한다)
 //   - lt reset-analyses로 이전 분석을 지운다
 //
 // 지표:
 //   - k6: http_req_duration, http_req_failed
 //     · {name:analysis_request}
 //     · {name:member_me}
-//   - HikariCP·Tomcat 지표는 Prometheus에서 본다
+//   - HikariCP·Tomcat 지표는 Prometheus에서 확인한다
 //     (load-test/README.md의 「커넥션 풀·스레드 지표」 참고)
 import exec from 'k6/execution';
 import { check } from 'k6';
@@ -53,7 +53,7 @@ export const options = {
             gracefulStop: '70s',
         },
     },
-    // 요약에 이름별 지표가 나오게 기준을 둔다. 수정 전에는 넘는 것이 정상이다
+    // 요약에 이름별 지표가 나오게 기준(threshold)을 설정한다. 수정 전에는 넘는 것이 정상이다
     thresholds: {
         'http_req_duration{name:analysis_request}': ['p(95)<10000'],
         'http_req_failed{name:member_me}': ['rate==0'],
@@ -69,7 +69,7 @@ export function setup() {
 export function analysis(data) {
     const store = data.stores[exec.scenario.iterationInTest % STORE_COUNT];
     const res = requestAnalysis(store.storeId, true, store.token, REQUEST_TIMEOUT);
-    // AI 서버가 응답하지 않으면 분석 요청은 실패해야 한다. 여기서는 정해진 시간 안에 응답이 오는지만 본다
+    // AI 서버가 응답하지 않으면 분석 요청은 실패해야 한다. 여기서는 정해진 시간 안에 응답이 오는지만 확인한다
     check(res, { 'analysis_request answered': (r) => r.status !== 0 });
 }
 

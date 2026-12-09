@@ -34,7 +34,7 @@ if (!LOCAL_HOSTS.includes(host)) {
     throw new Error(`로컬 주소가 아니다: ${BASE_URL}. BASE_URL은 ${LOCAL_HOSTS.join(', ')} 중 하나여야 한다`);
 }
 
-// 시드 계정은 <ACCOUNT_PREFIX>0001@bizscan.test ~ <ACCOUNT_PREFIX>NNNN@bizscan.test다. 비밀번호는 load-test/.env의 SEED_PASSWORD를 쓴다
+// 시드 계정은 <ACCOUNT_PREFIX>0001@bizscan.test ~ <ACCOUNT_PREFIX>NNNN@bizscan.test다. 비밀번호는 load-test/.env의 SEED_PASSWORD를 사용한다
 export const ACCOUNT_PREFIX = strEnv('ACCOUNT_PREFIX', 'loadtest');
 export const ACCOUNT_COUNT = intEnv('ACCOUNT_COUNT', 20);
 export const ACCOUNT_DOMAIN = 'bizscan.test';

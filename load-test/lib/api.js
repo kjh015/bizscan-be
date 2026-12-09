@@ -1,5 +1,5 @@
-// bizscan API를 부르는 함수를 모아 둔다.
-// 요청마다 tags.name을 붙여 URL(requestId 등)별로 지표가 쪼개지지 않게 한다.
+// bizscan API를 호출하는 함수 모음이다.
+// 요청마다 tags.name을 지정해 URL(requestId 등)별로 지표가 나뉘지 않게 한다.
 import http from 'k6/http';
 import { check } from 'k6';
 
@@ -19,12 +19,12 @@ export function get(path, name, token) {
     return http.get(`${BASE_URL}${path}`, params(name, token));
 }
 
-/** extra는 k6 요청 옵션(timeout 등)으로 그대로 넘긴다 */
+/** extra는 k6 요청 옵션(timeout 등)으로 그대로 전달한다 */
 export function post(path, body, name, token, extra = {}) {
     return http.post(`${BASE_URL}${path}`, JSON.stringify(body), params(name, token, extra));
 }
 
-/** 공통 응답(ApiResponse)의 result를 꺼낸다. 본문이 JSON이 아니면 null을 돌려준다 */
+/** 공통 응답(ApiResponse)의 result를 추출한다. 본문이 JSON이 아니면 null을 반환한다 */
 export function result(res) {
     try {
         return res.json('result');
@@ -33,7 +33,7 @@ export function result(res) {
     }
 }
 
-/** 공통 응답(ApiResponse)의 code를 꺼낸다. 본문이 JSON이 아니면 null을 돌려준다 */
+/** 공통 응답(ApiResponse)의 code를 추출한다. 본문이 JSON이 아니면 null을 반환한다 */
 export function code(res) {
     try {
         return res.json('code');
@@ -56,14 +56,14 @@ export function getMyStore(token) {
     return get('/api/stores/me', 'my_store', token);
 }
 
-/** 내 정보를 조회한다. 회원·매장을 DB에서 읽으므로 분석과 무관한 API의 기준선으로 쓴다 */
+/** 내 정보를 조회한다. 회원·매장을 DB에서 읽으므로 분석과 무관한 API의 기준선으로 사용한다 */
 export function getMe(token) {
     return get('/api/members/me', 'member_me', token);
 }
 
 // ── 분석 ──
 
-/** 분석을 요청한다. retry=true면 기존 분석(완료·실패)을 지우고 다시 한다. timeout을 주지 않으면 k6 기본값(60s)을 쓴다 */
+/** 분석을 요청한다. retry=true면 기존 분석(완료·실패)을 지우고 다시 한다. timeout을 주지 않으면 k6 기본값(60s)을 사용한다 */
 export function requestAnalysis(storeId, retry, token, timeout) {
     return post('/api/analysis', { storeId, retry }, 'analysis_request', token, timeout ? { timeout } : {});
 }

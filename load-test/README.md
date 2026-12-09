@@ -47,6 +47,7 @@ load-test/
 | `callback-duplicate.js` | AI 서버가 콜백마다 같은 본문을 `DUPLICATE_COUNT`번 동시에 보낼 때 분석 `ANALYSIS_COUNT`건(기본 50)을 `VUS`개(기본 10)로 나눠 돌린다. 1초 간격으로 폴링한다 | `analysis_completed`가 `ANALYSIS_COUNT`인지. 저장 건수는 끝난 뒤 `lt check-callbacks`로 본다 |
 | `callback-late.js` | 분석 `ANALYSIS_COUNT`건(기본 10)을 동시에 요청하고 폴링 시간 초과(5분)로 끝나기를 기다린 뒤, 4차 콜백이 온 다음인 `CHECK_AT_MS`(기본 360000, 요청 기준)에 다시 조회한다 | `status_changed_after_end`가 0인지(끝난 분석의 상태가 바뀌지 않는다). 세부 계획 저장 여부는 `lt check-callbacks`로 본다 |
 | `callback-overhead.js` | 분석 `ANALYSIS_COUNT`건(기본 100)을 `VUS`개(기본 20)로 나눠 요청하고 1초 간격으로 폴링하는 동안, 내 정보 조회(`GET /api/members/me`)를 초당 `OTHER_RATE`건(기본 5)씩 `DURATION_S`초(기본 40) 보낸다. 같은 조건으로 코드 전·후를 번갈아 돌려 비교한다 | 분석 e2e, 폴링(`analysis_status`)·`member_me`의 p95가 코드 전·후로 비슷한지. 콜백 처리 시간은 Spring의 `http_server_requests_seconds`로 본다(아래 참고) |
+| `signature-attacks.js` | 분석 1건을 요청해 받은 requestId로 1차 콜백을 경우마다 다르게 만들어 보낸다: 헤더 없음, nonce 없음, 301초 전 서명, 서명 뒤 본문 1바이트 변조, 다른 경로(`/fail`)의 서명 재사용, 다른 키로 서명, 가로챈 요청의 nonce만 바꿈, 정상, 정상 요청 재전송. 이어서 서명 없이 요약 API(`GET /api/swot/summary`)를 부른다 | 정상만 200이고 나머지는 401과 사유별 에러 코드(`INTERNAL401_1`~`4`)인지. 결과를 표로 출력한다. `.env`에 `INTERNAL_API_SECRET`이 필요하다 |
 | `read-apis.js` | 시드 매장 `STORE_COUNT`개(기본 20)를 돌아가며 반복을 초당 `RATE`번(기본 10)씩 `DURATION_S`초(기본 60) 시작한다. 반복마다 내 정보·내 매장·매장 상세·캐치프레이즈·SWOT 목록과 진단·실행 전략 목록과 상세·실행 노트 목록과 상세를 차례로 조회한다. 조회만 하므로 같은 데이터로 코드 전·후를 번갈아 돌려 비교한다. 매장마다 분석이 `COMPLETED`여야 한다(예: `lt callback-overhead`를 한 번 돌린 뒤) | 조회 API별 p50·p95가 코드 전·후로 비슷한지, `http_req_failed`가 0인지. 실행은 `lt scenarios/read-apis.js` |
 
 ## 준비
@@ -97,6 +98,7 @@ IntelliJ의 Run Configuration에서 Active profiles를 `local`로 설정하고, 
 | `NAVER_AD_API_KEY`, `NAVER_AD_SECRET_KEY`, `NAVER_AD_CUSTOMER_ID` | 임의의 값 (`dummy`) | 측정 흐름에서는 호출하지 않음 |
 | `KAKAO_API_KEY` | 임의의 값 (`dummy`) | 매장 생성 API에서만 사용. 시드 매장은 SQL로 생성하므로 호출하지 않음 |
 | `SPRING_DATA_REDIS_PORT` | Redis 포트를 변경한 경우 해당 포트 | `application-local.yml`은 기본적으로 6379 사용 |
+| `INTERNAL_API_SECRET` | 32바이트 이상의 임의 문자열 | AI 서버와 주고받는 요청의 서명 키. 없으면 기동하지 않는다. Mock AI의 `SIGN_SECRET`, `load-test/.env`의 `INTERNAL_API_SECRET`에 같은 값을 넣는다. 예: PowerShell `-join ((1..48) \| % { '{0:x2}' -f (Get-Random -Max 256) })` |
 
 **측정 흐름에서 외부 API 및 벡터 DB는 호출하지 않는다.**
 
@@ -108,8 +110,11 @@ IntelliJ의 Run Configuration에서 Active profiles를 `local`로 설정하고, 
 
 ```powershell
 cd load-test\mock-ai
+$env:SIGN_SECRET='<Spring의 INTERNAL_API_SECRET과 같은 값>'
 uv run uvicorn main:app --port 8000
 ```
+
+Spring은 서명 없는 콜백을 401로 거부하므로 `SIGN_SECRET`을 꼭 넣는다. 서명 규격은 아래 「서버 간 요청 서명」에 있다.
 
 서버 실행 모드와 응답 지연 설정은 `mock-ai/README.md`를 참고한다.
 
@@ -157,6 +162,7 @@ k6는 Docker 이미지 `grafana/k6:1.3.0`을 사용해 컨테이너 환경에서
 | `lt callback-late` | 늦은 4차 콜백. Mock AI를 `MOCK_MODE=late`, `JITTER_PCT=0`, `STAGE_DELAYS_MS=500,1000,1000,1000`으로 띄운다. 약 6분 걸린다 |
 | `lt callback-overhead` | 콜백 처리 전후 성능 비교. Mock AI를 `MOCK_MODE=normal`(또는 `duplicate`, `DUPLICATE_COUNT=2`·`3`), `STAGE_DELAYS_MS=500,1000,1000,1000`으로 띄운다. 콜백 p50·p95를 Prometheus로 보려면 Spring을 `--management.metrics.distribution.percentiles-histogram.http.server.requests=true`로 띄운다. 기계 상태가 바뀌는 영향을 줄이려고 전·후를 번갈아(전→후→전→후) 돌리고, 측정마다 먼저 `lt reset-analyses`를 실행한다 |
 | `lt check-callbacks` | 시드 매장의 분석마다 SWOT·전략·세부 계획 수를 세어 상태별 분석 수와 기대값(4·3·9)과 다른 분석 수를 출력한다 |
+| `lt signature-attacks` | 서명 없는·위조·변조·재전송 요청이 거부되는지 확인하고 경우별 응답 코드표를 출력한다. Mock AI는 아무 모드나 `SIGN_SECRET`을 넣어 띄운다 |
 | `lt analysis-latency` | 분석 요청 응답 시간. Mock AI를 `normal`과 `sync`로 각각 띄워 두 번 돌린다. `sync`는 분석이 끝나야 응답하므로 Spring을 `AI_FASTAPI_READ_TIMEOUT=120s`로 띄운다 |
 
 ### 실행 옵션
@@ -198,6 +204,7 @@ docker run --rm -i --env-file load-test/.env -v "${PWD}/load-test:/load-test" -w
 | `ANALYSIS_TIMEOUT_MS` | `360000` | 분석 1건의 최대 대기 시간 (Spring 폴링 타임아웃 5분 + 여유 시간). `callback-race`는 기본 `20000` |
 | `ANALYSIS_COUNT`, `VUS` | 시나리오마다 다름 | `callback-race`, `analysis-latency`의 분석 건수와 동시 실행 수. 시드 계정·매장이 `ANALYSIS_COUNT`개 필요하다 |
 | `ANALYSIS_RATE`, `OTHER_RATE`, `DURATION_S` | `1`, `5`, `60` | `ai-hang`의 초당 분석 요청 수, 초당 내 정보 조회 수, 지속 시간(초) |
+| `INTERNAL_API_SECRET` | 없음 | `signature-attacks`가 정상·재전송 요청을 서명할 때 쓴다. Spring과 같은 값 |
 | `REQUEST_TIMEOUT` | `ai-hang` `60s`, `analysis-latency` `180s` | 분석 요청 HTTP 타임아웃(k6) |
 
 기본 설정에서는 다음 계정을 사용한다.
@@ -241,6 +248,17 @@ Tomcat 스레드 지표를 수집하려면 Spring 실행 시 `SERVER_TOMCAT_MBEA
 | 사용 중인 DB 커넥션 최대 | `max(max_over_time(hikaricp_connections_active[2m]))` |
 | 커넥션을 기다리는 요청 최대 | `max(max_over_time(hikaricp_connections_pending[2m]))` |
 | 바쁜 Tomcat 스레드 최대 | `max(max_over_time(tomcat_threads_busy_threads[2m]))` |
+
+## 서버 간 요청 서명
+
+Spring과 AI 서버(`bizscan-ai`)는 서로 보내는 요청에 HMAC 서명을 붙이고, 받는 쪽은 서명한 요청만 처리한다. 규격은 저장소 루트 `README.md`의 「서버 간 요청 서명」에 있다(`bizscan-ai` README에도 같은 내용이 있다).
+
+키는 환경 변수 `INTERNAL_API_SECRET`(32바이트 이상, 두 서버가 같은 값)으로만 넣는다. 저장소에 실제 값을 넣지 않는다.
+
+- Spring: IntelliJ 실행 구성의 환경 변수, 또는 `java -jar`이면 셸 환경 변수 `INTERNAL_API_SECRET`. `application.yml`이 `internal-api.secret`으로 읽는다
+- AI 서버: `bizscan-ai/.env`에 `INTERNAL_API_SECRET`과 `ALLOWED_CALLBACK_ORIGINS=http://localhost:8080`(콜백을 보내도 되는 Spring 주소, 쉼표로 여러 개)
+- Mock AI: `SIGN_SECRET`
+- k6 `signature-attacks`: `load-test/.env`의 `INTERNAL_API_SECRET`
 
 ## 공공데이터 (실제 AI 서버 측정 시에만 필요)
 

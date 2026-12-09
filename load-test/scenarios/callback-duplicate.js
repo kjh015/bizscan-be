@@ -1,7 +1,7 @@
-// callback-duplicate: AI 서버가 같은 콜백을 동시에 여러 번 보낼 때 분석이 끝까지 가는지와 결과가 몇 번 저장되는지 본다.
+// callback-duplicate: AI 서버가 같은 콜백을 동시에 여러 번 보낼 때 분석이 끝까지 가는지와 결과가 몇 번 저장되는지 확인한다.
 // AI 서버는 타임아웃·5xx면 같은 콜백을 다시 보내므로, Spring이 저장은 했는데 응답이 늦으면 같은 콜백이 두 번 온다.
 //
-// 준비: Mock AI 서버를 MOCK_MODE=duplicate로 띄우고 DUPLICATE_COUNT로 겹치는 수를 정한다. 지연은 짧게 둔다(STAGE_DELAYS_MS=500,1000,1000,1000).
+// 준비: Mock AI 서버를 MOCK_MODE=duplicate로 실행하고 DUPLICATE_COUNT로 겹치는 수를 정한다. 지연은 짧게 설정한다(STAGE_DELAYS_MS=500,1000,1000,1000).
 //       시드 계정·매장을 ANALYSIS_COUNT개 만들고 이전 측정의 분석은 lt reset-analyses로 지운다
 // 지표: analysis_completed / analysis_failed / analysis_timed_out / analysis_rejected
 //       저장 건수는 DB에서 센다. 끝난 뒤 lt check-callbacks로 분석마다 SWOT·전략·세부 계획 수가 기대값(4·3·9)과 다른 분석을 센다

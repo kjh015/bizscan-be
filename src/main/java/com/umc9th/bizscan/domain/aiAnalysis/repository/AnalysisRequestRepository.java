@@ -23,7 +23,7 @@ public interface AnalysisRequestRepository extends JpaRepository<AnalysisRequest
   Optional<AnalysisRequest> findByRequestIdForUpdate(@Param("requestId") String requestId);
 
   /**
-   * 진행 중이고 {@code deadline}보다 먼저 생성된 분석 요청을 FAILED로 바꾸고, 바꾼 행 수를 돌려준다. 확인과 변경을 UPDATE 한 문장으로 하므로 그
+   * 진행 중이고 {@code deadline}보다 먼저 생성된 분석 요청을 FAILED로 바꾸고, 바꾼 행 수를 반환한다. 확인과 변경을 UPDATE 한 문장으로 하므로 그
    * 사이에 콜백이 분석을 끝냈으면 바꾸지 않는다.
    */
   @Modifying(flushAutomatically = true, clearAutomatically = true)

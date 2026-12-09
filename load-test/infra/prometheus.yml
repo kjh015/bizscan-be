@@ -1,4 +1,4 @@
-# 로컬 IntelliJ에서 띄운 Spring(8080)의 actuator를 5초 간격으로 수집한다.
+# 로컬 IntelliJ에서 실행한 Spring(8080)의 actuator를 5초 간격으로 수집한다.
 # k6 결과는 원격 쓰기(/api/v1/write)로 들어온다.
 global:
   scrape_interval: 5s

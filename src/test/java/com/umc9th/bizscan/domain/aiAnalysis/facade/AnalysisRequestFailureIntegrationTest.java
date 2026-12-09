@@ -45,7 +45,7 @@ class AnalysisRequestFailureIntegrationTest extends IntegrationTestSupport {
   @DynamicPropertySource
   static void aiServerProperties(DynamicPropertyRegistry registry) {
     registry.add("ai.fastapi.base-url", () -> AI_SERVER.url("/").toString().replaceAll("/$", ""));
-    // 무응답 테스트가 오래 걸리지 않게 운영 기본값(5s)보다 짧게 둔다
+    // 무응답 테스트가 오래 걸리지 않게 운영 기본값(5s)보다 짧게 설정한다
     registry.add("ai.fastapi.read-timeout", () -> "1s");
   }
 
@@ -55,7 +55,7 @@ class AnalysisRequestFailureIntegrationTest extends IntegrationTestSupport {
   }
 
   @Test
-  @DisplayName("AI 서버가 500을 돌려주면 ANALYSIS_SERVER_ERROR로 실패하고 분석 요청이 FAILED로 저장된다")
+  @DisplayName("AI 서버가 500을 반환하면 ANALYSIS_SERVER_ERROR로 실패하고 분석 요청이 FAILED로 저장된다")
   void analyzeStoreSavesFailedStatusWhenAiServerReturnsError() {
     // given
     Store store = savedStore();

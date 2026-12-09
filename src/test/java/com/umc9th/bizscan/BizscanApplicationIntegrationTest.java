@@ -7,6 +7,6 @@ import org.junit.jupiter.api.Test;
 class BizscanApplicationIntegrationTest extends IntegrationTestSupport {
 
   @Test
-  @DisplayName("MySQL·Redis 컨테이너와 test 프로필로 애플리케이션 컨텍스트가 뜬다")
+  @DisplayName("MySQL·Redis 컨테이너와 test 프로필로 애플리케이션 컨텍스트가 기동된다")
   void contextLoads() {}
 }

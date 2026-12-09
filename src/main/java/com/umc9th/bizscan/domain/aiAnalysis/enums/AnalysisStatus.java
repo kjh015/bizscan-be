@@ -22,12 +22,12 @@ public enum AnalysisStatus {
   private final int step;
   private final String progressMessage;
 
-  /** 분석이 끝나 더 바뀌지 않는 상태면 true를 돌려준다 */
+  /** 분석이 끝나 더 바뀌지 않는 상태면 true를 반환한다 */
   public boolean isTerminal() {
     return this == COMPLETED || this == FAILED;
   }
 
-  /** 진행 단계가 {@code other}보다 뒤면 true를 돌려준다. {@link #FAILED}는 어느 단계보다도 뒤가 아니다 */
+  /** 진행 단계가 {@code other}보다 뒤면 true를 반환한다. {@link #FAILED}는 어느 단계보다도 뒤가 아니다 */
   public boolean isAfter(AnalysisStatus other) {
     return this != FAILED && other != FAILED && step > other.step;
   }

@@ -11,7 +11,7 @@ import java.math.BigDecimal;
 import java.util.UUID;
 
 /**
- * 매장 픽스처. 저장하지 않은 엔티티를 돌려준다.
+ * 매장 픽스처. 저장하지 않은 엔티티를 반환한다.
  *
  * <p>매장 생성 API({@code StoreServiceImpl#createStore})는 Kakao 지오코딩을 호출하므로 테스트는 이 픽스처를 리포지토리로 직접 저장한다.
  * 주소는 중복 검사 대상이라 매장마다 다르게 만든다. 태그는 없다.

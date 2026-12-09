@@ -12,6 +12,7 @@ import com.umc9th.bizscan.domain.member.repository.MemberRepository;
 import com.umc9th.bizscan.domain.store.entity.Store;
 import com.umc9th.bizscan.domain.store.repository.StoreRepository;
 import com.umc9th.bizscan.testsupport.IntegrationTestSupport;
+import com.umc9th.bizscan.testsupport.InternalApiRequests;
 import com.umc9th.bizscan.testsupport.fixture.MemberFixture;
 import com.umc9th.bizscan.testsupport.fixture.StoreFixture;
 import java.io.IOException;
@@ -42,7 +43,7 @@ import org.springframework.test.context.DynamicPropertySource;
  * 콜백을 보내고 그 결과를 기다려 이 순서를 항상 재현한다.
  *
  * <p>콜백 URL은 애플리케이션이 {@code ai.callback.base-url}로 만들고, 그 값은 빈 생성 시점에 읽힌다. 그때는 아직 {@code
- * local.server.port}가 없으므로 빈 포트를 미리 골라 서버 포트와 콜백 주소에 함께 넣는다.
+ * local.server.port}가 없으므로 빈 포트를 미리 선택해 서버 포트와 콜백 주소에 함께 넣는다.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.DEFINED_PORT)
 class AnalysisRequestRaceIntegrationTest extends IntegrationTestSupport {
@@ -100,7 +101,7 @@ class AnalysisRequestRaceIntegrationTest extends IntegrationTestSupport {
             request -> assertThat(request.getStatus()).isEqualTo(AnalysisStatus.SWOT_PROCESSING));
   }
 
-  /** 분석 요청을 받으면 본문의 콜백 URL로 1차 콜백을 동기로 보내고, 그 응답을 받은 뒤에 200을 돌려준다 */
+  /** 분석 요청을 받으면 본문의 콜백 URL로 1차 콜백을 동기로 보내고, 그 응답을 받은 뒤에 200을 반환한다 */
   private class SwotCallbackBeforeResponseDispatcher extends Dispatcher {
 
     @Override
@@ -117,13 +118,15 @@ class AnalysisRequestRaceIntegrationTest extends IntegrationTestSupport {
                     .put("request_id", body.get("requestId").asText())
                     .put("status", "SWOT_PROCESSING")
                     .putNull("result"));
-        HttpRequest callback =
-            HttpRequest.newBuilder(URI.create(body.get("swotCallbackUrl").asText()))
-                .header("Content-Type", "application/json")
+        URI callbackUri = URI.create(body.get("swotCallbackUrl").asText());
+        HttpRequest.Builder callback =
+            HttpRequest.newBuilder(callbackUri)
                 .timeout(Duration.ofSeconds(10))
-                .POST(HttpRequest.BodyPublishers.ofString(callbackBody))
-                .build();
-        firstCallbackResponse.set(HTTP_CLIENT.send(callback, HttpResponse.BodyHandlers.ofString()));
+                .POST(HttpRequest.BodyPublishers.ofString(callbackBody));
+        InternalApiRequests.signedJsonHeaders(callbackUri.getPath(), callbackBody)
+            .forEach((name, values) -> callback.header(name, values.get(0)));
+        firstCallbackResponse.set(
+            HTTP_CLIENT.send(callback.build(), HttpResponse.BodyHandlers.ofString()));
       } catch (IOException e) {
         throw new IllegalStateException(e);
       } catch (InterruptedException e) {

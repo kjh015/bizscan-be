@@ -4,7 +4,7 @@ import com.umc9th.bizscan.domain.member.entity.Member;
 import java.util.UUID;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
-/** 회원 픽스처. 저장하지 않은 엔티티를 돌려준다(저장은 테스트가 리포지토리로 한다). */
+/** 회원 픽스처. 저장하지 않은 엔티티를 반환한다(저장은 테스트가 리포지토리로 한다). */
 public final class MemberFixture {
 
   /** 픽스처 회원의 평문 비밀번호 (회원가입 규칙: 영문·숫자 6~15자) */

@@ -2,6 +2,9 @@ package com.umc9th.bizscan.global.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.umc9th.bizscan.global.security.internal.InternalApiProperties;
+import com.umc9th.bizscan.global.security.internal.InternalApiSigner;
+import com.umc9th.bizscan.global.security.internal.InternalApiSigningInterceptor;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -27,6 +30,7 @@ class RestTemplateConfigTest {
   // Apache HttpClient 5 커넥션 풀의 호스트당 기본 한도(5)보다 하나 많다
   private static final int CONCURRENT_REQUESTS = 6;
   private static final long WAIT_SECONDS = 3;
+  private static final String SECRET = "test-only-internal-api-secret-for-rest-template";
 
   private MockWebServer aiServer;
   private RestTemplate restTemplate;
@@ -36,8 +40,14 @@ class RestTemplateConfigTest {
     aiServer = new MockWebServer();
     aiServer.start();
     FastApiProperties properties = new FastApiProperties();
+    InternalApiProperties internalApiProperties = new InternalApiProperties();
+    internalApiProperties.setSecret(SECRET);
     restTemplate =
-        new RestTemplateConfig().aiAnalysisRestTemplate(new RestTemplateBuilder(), properties);
+        new RestTemplateConfig()
+            .aiAnalysisRestTemplate(
+                new RestTemplateBuilder(),
+                properties,
+                new InternalApiSigningInterceptor(new InternalApiSigner(internalApiProperties)));
   }
 
   @AfterEach

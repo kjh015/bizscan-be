@@ -11,8 +11,8 @@ spring:
   jpa:
     database: mysql
     database-platform: org.hibernate.dialect.MySQLDialect
-    # 켜 두면 트랜잭션이 끝나도 웹 요청이 끝날 때까지 영속성 컨텍스트가 남아, 커밋 후 AI 서버 응답을 기다리는 동안에도 DB 커넥션을 잡고 있다.
-    # 끄면 트랜잭션 밖에서 지연 로딩을 쓸 수 없으므로, 엔티티를 DTO로 바꾸는 일은 트랜잭션 안에서 하고 필요한 연관 데이터는 fetch join 등으로 미리 읽어 둔다.
+    # 켜면 트랜잭션이 끝나도 웹 요청이 끝날 때까지 영속성 컨텍스트가 남아, 커밋 후 AI 서버 응답을 기다리는 동안에도 DB 커넥션을 점유한다.
+    # 끄면 트랜잭션 밖에서 지연 로딩을 사용할 수 없으므로, 엔티티를 DTO로 바꾸는 일은 트랜잭션 안에서 하고 필요한 연관 데이터는 fetch join 등으로 미리 조회한다.
     open-in-view: false
     show-sql: true
     hibernate:
@@ -53,6 +53,11 @@ ai:
 app:
   jwt:
     secret: ${JWT_SECRET}
+
+# AI 서버와 주고받는 요청(콜백, 요약 데이터, 분석 요청, 벡터 API)에 서명할 때 사용하는 키다. AI 서버의 INTERNAL_API_SECRET과 같은 값을 넣는다.
+# 값이 없거나 32바이트보다 짧으면 기동하지 않는다
+internal-api:
+  secret: ${INTERNAL_API_SECRET}
 
 management:
   endpoints:
