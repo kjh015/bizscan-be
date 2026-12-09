@@ -8,6 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import com.umc9th.bizscan.domain.aiAnalysis.client.AiAnalysisClient;
+import com.umc9th.bizscan.domain.aiAnalysis.config.AnalysisPollingProperties;
 import com.umc9th.bizscan.domain.aiAnalysis.dto.response.AnalysisProgress;
 import com.umc9th.bizscan.domain.aiAnalysis.dto.response.AnalysisStatusResponse;
 import com.umc9th.bizscan.domain.aiAnalysis.enums.AnalysisStatus;
@@ -15,10 +16,12 @@ import com.umc9th.bizscan.domain.aiAnalysis.metrics.AnalysisMetrics;
 import com.umc9th.bizscan.domain.aiAnalysis.service.AiAnalysisCommandService;
 import com.umc9th.bizscan.domain.aiAnalysis.service.AiAnalysisQueryService;
 import java.time.LocalDateTime;
+import java.util.EnumMap;
+import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -26,12 +29,32 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class AiAnalysisFacadeTest {
 
   private static final String REQUEST_ID = "request-id";
+  private static final int SWOT_PROCESSING_INTERVAL_MS = 5000;
 
   @Mock private AiAnalysisQueryService aiAnalysisQueryService;
   @Mock private AiAnalysisCommandService aiAnalysisCommandService;
   @Mock private AiAnalysisClient aiAnalysisClient;
   @Mock private AnalysisMetrics analysisMetrics;
-  @InjectMocks private AiAnalysisFacade aiAnalysisFacade;
+  private AiAnalysisFacade aiAnalysisFacade;
+
+  @BeforeEach
+  void setUp() {
+    AnalysisPollingProperties pollingProperties = new AnalysisPollingProperties();
+    pollingProperties.setIntervalMs(
+        new EnumMap<>(
+            Map.of(
+                AnalysisStatus.REQUEST, 2000,
+                AnalysisStatus.SWOT_PROCESSING, SWOT_PROCESSING_INTERVAL_MS,
+                AnalysisStatus.ACTION_PLAN_PROCESSING, 8000,
+                AnalysisStatus.ACTION_DETAIL_PROCESSING, 1500)));
+    aiAnalysisFacade =
+        new AiAnalysisFacade(
+            aiAnalysisQueryService,
+            aiAnalysisCommandService,
+            aiAnalysisClient,
+            analysisMetrics,
+            pollingProperties);
+  }
 
   @Test
   @DisplayName("시간이 초과된 분석을 폴링하면 FAILED로 저장하고 폴링 간격 0으로 응답한다")
@@ -70,7 +93,7 @@ class AiAnalysisFacadeTest {
             new AnalysisStatusResponse(
                 AnalysisStatus.SWOT_PROCESSING,
                 AnalysisStatus.SWOT_PROCESSING.getProgressMessage(),
-                5000));
+                SWOT_PROCESSING_INTERVAL_MS));
     verify(aiAnalysisCommandService, never()).failIfTimedOut(any());
     verify(analysisMetrics, never()).recordCompletionDetectDelay(any(), any());
   }

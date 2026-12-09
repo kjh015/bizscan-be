@@ -2,7 +2,8 @@
 // 코드 전·후를 같은 조건으로 실행해 비교하고 Mock AI 모드만 바꿔 중복 콜백이 있을 때의 영향도 확인한다.
 //
 // 두 시나리오를 동시에 실행한다.
-//   analysis: 분석 ANALYSIS_COUNT건을 VUS개로 나눠 요청하고 1초 간격으로 끝날 때까지 폴링한다
+//   analysis: 분석 ANALYSIS_COUNT건을 VUS개로 나눠 요청하고 POLL_MS 간격(기본 1초)으로 끝날 때까지 폴링한다.
+//             POLL_MS=0이면 응답의 pollingTime만큼 기다린다(서버의 폴링 간격 설정을 바꾼 뒤 확인할 때 사용한다)
 //   other:    내 정보 조회(GET /api/members/me, DB 조회)를 초당 OTHER_RATE건씩 DURATION_S초 동안 보낸다
 //
 // 준비: Mock AI 서버를 MOCK_MODE=normal(중복 없음) 또는 duplicate(DUPLICATE_COUNT=2·3)로 실행하고 지연을 짧게 설정한다(STAGE_DELAYS_MS=500,1000,1000,1000).
@@ -26,6 +27,7 @@ const OTHER_RATE = intEnv('OTHER_RATE', 5);
 // 분석이 모두 끝날 때까지 무관한 API를 함께 보낸다. 분석 100건·VUS 20이면 약 25초 걸린다
 const DURATION_S = intEnv('DURATION_S', 40);
 const TIMEOUT_MS = intEnv('ANALYSIS_TIMEOUT_MS', 60000);
+const POLL_MS = intEnv('POLL_MS', 1000);
 
 export const options = {
     setupTimeout: '5m',
@@ -63,7 +65,10 @@ export function setup() {
 
 export function analysis(data) {
     const store = data.stores[exec.scenario.iterationInTest];
-    const outcome = runAnalysis(store.storeId, store.token, { timeoutMs: TIMEOUT_MS, pollMs: 1000 });
+    const outcome = runAnalysis(store.storeId, store.token, {
+        timeoutMs: TIMEOUT_MS,
+        pollMs: POLL_MS > 0 ? POLL_MS : undefined,
+    });
     if (outcome.status !== 'COMPLETED') {
         console.log(`storeId=${store.storeId} requestId=${outcome.requestId} status=${outcome.status}`);
     }
