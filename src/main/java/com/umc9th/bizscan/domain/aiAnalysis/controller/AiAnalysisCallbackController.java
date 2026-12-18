@@ -13,7 +13,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
-@Tag(name = "AI Analysis - Callback", description = "AI 서버(FastAPI)에서 호출하는 분석 결과 콜백 API")
+@Tag(name = "AI Analysis - Callback", description = "AI 서버에서 호출하는 분석 결과 콜백 API")
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/analysis/callback")
@@ -28,7 +28,7 @@ public class AiAnalysisCallbackController {
 
           - **1차 콜백 (SWOT_PROCESSING)**: SWOT 분석이 시작되었음을 알립니다.
           - **2차 콜백 (ACTION_PLAN_PROCESSING)**: 캐치프레이즈 및 4개 영역(S,W,O,T)의 분석 데이터가 포함됩니다.
-          - 수신 성공 시 상태가 '실행 계획 생성 중'으로 변경됩니다.
+          - 수신 성공 시 상태가 '실행 전략 생성 중'으로 변경됩니다.
           """)
   @ApiErrorCodeExamples({ErrorCode.ANALYSIS_REQUEST_NOT_FOUND, ErrorCode.INVALID_CALLBACK_DATA})
   @PostMapping("/swots")
@@ -38,13 +38,13 @@ public class AiAnalysisCallbackController {
   }
 
   @Operation(
-      summary = "맞춤 전략(Action Plan) 선정 결과 콜백 (3차)",
+      summary = "맞춤 실행 전략(Action Plan) 선정 결과 콜백 (3차)",
       description =
           """
           AI 서버로부터 선정된 실행 전략(Action Plan) 리스트와 관련 태그 정보를 수신합니다.
 
-          - 수신된 전략들은 DB에 저장되며, 분석 상태가 '상세 계획 생성 중'으로 변경됩니다.
-          - 관련 SWOT 타입(S, W, O, T)과 전략 태그(목표, 난이도 등)가 함께 저장됩니다.
+          - 수신된 실행 전략은 DB에 저장되며, 분석 상태가 '상세 실행 전략 생성 중'으로 변경됩니다.
+          - 관련 SWOT 타입(S, W, O, T)과 실행 전략 태그(목표, 난이도 등)가 함께 저장됩니다.
           """)
   @ApiErrorCodeExamples({ErrorCode.ANALYSIS_REQUEST_NOT_FOUND})
   @PostMapping("/action-plans")
@@ -56,10 +56,10 @@ public class AiAnalysisCallbackController {
   }
 
   @Operation(
-      summary = "세부 실행 지침(Action Detail) 결과 콜백 (4차)",
+      summary = "상세 실행 전략(Action Detail) 결과 콜백 (4차)",
       description =
           """
-          AI 서버로부터 각 전략에 대한 구체적인 단계별 실행 지침을 수신합니다.
+          AI 서버로부터 각 실행 전략에 대한 구체적인 단계별 실행 지침을 수신합니다.
 
           - 모든 데이터 저장이 완료되면 전체 분석 프로세스의 상태가 **COMPLETED**로 변경됩니다.
           - 이후 사용자는 대시보드에서 최종 결과를 조회할 수 있습니다.

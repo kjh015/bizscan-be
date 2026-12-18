@@ -14,7 +14,7 @@ import { SUMMARY_TREND_STATS, intEnv } from '../lib/config.js';
 
 const ANALYSIS_COUNT = intEnv('ANALYSIS_COUNT', 100);
 const VUS = intEnv('VUS', 20);
-// 짧은 지연이면 4~5초에 끝난다. 이 시간 안에 끝나지 않으면 멈춘 것으로 판단한다(Spring 폴링 타임아웃 5분을 기다리지 않는다)
+// 짧은 지연이면 4~5초에 끝난다. 이 시간 안에 끝나지 않으면 멈춘 것으로 판단한다(분석 시간 초과 5분을 기다리지 않는다)
 const TIMEOUT_MS = intEnv('ANALYSIS_TIMEOUT_MS', 20000);
 
 export const options = {

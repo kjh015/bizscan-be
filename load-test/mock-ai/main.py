@@ -1,7 +1,7 @@
 """Mock AI 서버 (bizscan-ai 대역).
 
-실제 FastAPI(bizscan-ai) 대신 Spring의 ai.fastapi.base-url(로컬 http://localhost:8000)에서 실행한다.
-OpenAI를 부르지 않고, 단계별 지연 뒤 실제와 같은 형식의 콜백 1~4차를 Spring으로 보낸다.
+실제 AI 서버(bizscan-ai) 대신 백엔드 서버의 ai.fastapi.base-url(로컬 http://localhost:8000)에서 실행한다.
+OpenAI를 부르지 않고, 단계별 지연 뒤 실제와 같은 형식의 콜백 1~4차를 백엔드 서버로 보낸다.
 
 콜백 전송은 실제 서버의 send_callback(app/utils/http_utils.py)을 흉내 낸다.
   - 최대 3번 시도, 네트워크 오류·5xx만 재시도(2초씩 대기), 4xx는 재시도하지 않는다
@@ -49,13 +49,14 @@ if MOCK_MODE not in MODES:
     raise ValueError(f"MOCK_MODE는 {', '.join(MODES)} 중 하나다: {MOCK_MODE}")
 
 # 콜백마다 이만큼(ms) 기다렸다 보낸다: 요청 수신 → 1차, 1차 → 2차, 2차 → 3차, 3차 → 4차
-STAGE_DELAYS_MS = _delays_env("STAGE_DELAYS_MS", "3000,20000,15000,25000")
+# 기본값은 실제 AI 서버로 분석 15건을 차례로 실행해 측정한 단계별 p50이다
+STAGE_DELAYS_MS = _delays_env("STAGE_DELAYS_MS", "5500,12300,64800,4300")
 JITTER_PCT = _int_env("JITTER_PCT", 20)
 DUPLICATE_COUNT = _int_env("DUPLICATE_COUNT", 2)
-# late 모드에서 3차 → 4차 사이에 기다리는 시간이다. Spring의 폴링 타임아웃(생성 후 5분)을 넘기도록 기본값을 5분 30초로 설정한다
+# late 모드에서 3차 → 4차 사이에 기다리는 시간이다. 백엔드 서버의 분석 시간 초과 기준(생성 후 5분)을 넘기도록 기본값을 5분 30초로 설정한다
 LATE_DELAY_MS = _int_env("LATE_DELAY_MS", 330_000)
 CALLBACK_TIMEOUT_S = _int_env("CALLBACK_TIMEOUT_S", 60)
-# Spring의 internal-api.secret과 같은 값이다. 없으면 서명하지 않는다(서명을 검증하는 Spring은 401로 거부한다)
+# 백엔드 서버의 internal-api.secret과 같은 값이다. 없으면 서명하지 않는다(서명을 검증하는 백엔드 서버는 401로 거부한다)
 SIGN_SECRET = os.getenv("SIGN_SECRET", "").encode("utf-8")
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
@@ -119,11 +120,11 @@ app = FastAPI(title="bizscan mock-ai", lifespan=lifespan)
 
 
 class CallbackRejected(Exception):
-    """Spring이 4xx로 거절한 콜백. 실제 서버처럼 재시도하지 않는다"""
+    """백엔드 서버가 4xx로 거절한 콜백. 실제 서버처럼 재시도하지 않는다"""
 
 
 class CallbackServerError(Exception):
-    """Spring이 5xx로 응답한 콜백. 재시도한다"""
+    """백엔드 서버가 5xx로 응답한 콜백. 재시도한다"""
 
 
 def _signed_headers(url: str, body: bytes) -> dict:
@@ -240,7 +241,7 @@ async def analysis(request: Request, background_tasks: BackgroundTasks):
         await asyncio.Event().wait()
 
     if MOCK_MODE == "instant":
-        # 응답하기 전에 1차 콜백을 보내고 결과를 기다린다. Spring이 분석 요청을 커밋하기 전에 콜백이 도착하는 상황을 만든다. 나머지는 응답 뒤에 보낸다
+        # 응답하기 전에 1차 콜백을 보내고 결과를 기다린다. 백엔드 서버가 분석 요청을 커밋하기 전에 콜백이 도착하는 상황을 만든다. 나머지는 응답 뒤에 보낸다
         try:
             await _send_stage(1, payload)
         except Exception as e:  # noqa: BLE001

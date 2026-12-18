@@ -49,7 +49,7 @@ class CallbackConcurrencyIntegrationTest extends IntegrationTestSupport {
   @Autowired private AnalysisRequestRepository analysisRequestRepository;
 
   @Test
-  @DisplayName("같은 3차 콜백이 동시에 10번 오면 모두 200을 받고 전략은 한 번만 저장된다")
+  @DisplayName("같은 3차 콜백이 동시에 10번 오면 모두 200을 받고 실행 전략은 한 번만 저장된다")
   void actionPlanCallbackSavesPlansOnceWhenSentConcurrently() throws Exception {
     // given
     AnalysisRequest request = analysisRequest(AnalysisStatus.ACTION_PLAN_PROCESSING);

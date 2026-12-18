@@ -10,8 +10,8 @@ import java.nio.file.Path;
  * AI 서버가 보내는 콜백 본문 픽스처. Mock AI 서버의 계약 파일({@code load-test/mock-ai/fixtures})을 읽어 {@code
  * request_id}만 바꾼 JSON 문자열을 반환한다.
  *
- * <p>계약 파일의 3차 콜백은 전략 {@value #ACTION_PLAN_COUNT}개(전략마다 태그 3개), 4차 콜백은 전략마다 3단계로 세부 계획 {@value
- * #ACTION_DETAIL_COUNT}개를 담는다.
+ * <p>계약 파일의 3차 콜백은 실행 전략 {@value #ACTION_PLAN_COUNT}개(실행 전략마다 태그 3개), 4차 콜백은 실행 전략마다 3단계로 상세 실행 전략
+ * {@value #ACTION_DETAIL_COUNT}개를 담는다.
  */
 public final class CallbackFixture {
 
@@ -35,12 +35,12 @@ public final class CallbackFixture {
     return body("callback-2-swot-result.json", requestId);
   }
 
-  /** 3차 콜백 (전략 선정) */
+  /** 3차 콜백 (실행 전략 선정) */
   public static String actionPlans(String requestId) {
     return body("callback-3-action-plans.json", requestId);
   }
 
-  /** 4차 콜백 (세부 실행 계획) */
+  /** 4차 콜백 (상세 실행 전략) */
   public static String actionDetails(String requestId) {
     return body("callback-4-action-details.json", requestId);
   }

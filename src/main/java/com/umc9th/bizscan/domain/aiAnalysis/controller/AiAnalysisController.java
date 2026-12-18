@@ -37,7 +37,7 @@ public class AiAnalysisController {
           """
             특정 매장(storeId)에 대해 AI 분석을 요청합니다. 본인의 매장만 분석 가능합니다.
 
-            - 분석 요청 시 비동기 방식으로 AI 서버(FastAPI)에 분석을 전달합니다.
+            - 분석 요청 시 비동기 방식으로 AI 서버에 분석을 전달합니다.
             - 분석 요청이 성공하면 requestId를 반환합니다.
             - 반환된 requestId는 이후 분석 상태 조회 및 결과 조회에 사용됩니다.
 
@@ -149,8 +149,8 @@ public class AiAnalysisController {
           """
           AI 분석 결과를 기반으로 생성된 실행 전략(Action Plan) 목록을 조회합니다.
 
-          - 매장 특성과 SWOT 분석 결과를 반영한 전략 리스트입니다.
-          - 각 전략은 제목과 관련 태그(예: 마케팅, 운영 등)를 포함합니다.
+          - 매장 특성과 SWOT 분석 결과를 반영한 실행 전략 리스트입니다.
+          - 각 실행 전략은 제목과 관련 태그(예: 마케팅, 운영 등)를 포함합니다.
           """)
   @ApiErrorCodeExamples({ErrorCode.ANALYSIS_NOT_FOUND})
   @GetMapping("/action-plans")
@@ -169,7 +169,7 @@ public class AiAnalysisController {
           """
           AI가 생성한 특정 실행 전략(ActionPlan)의 전체 내용과 단계별 상세 지침(ActionDetail)을 조회합니다.
 
-          - 전략의 수립 배경(Reason)과 관련 태그 정보를 포함합니다.
+          - 실행 전략의 수립 배경(Reason)과 관련 태그 정보를 포함합니다.
           - 상세 지침(details)은 실행 단계(step) 순으로 제공됩니다.
           """)
   @ApiErrorCodeExamples({ErrorCode.ACTION_PLAN_NOT_FOUND})

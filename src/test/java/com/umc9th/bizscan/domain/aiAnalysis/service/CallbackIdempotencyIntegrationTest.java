@@ -71,7 +71,7 @@ class CallbackIdempotencyIntegrationTest extends IntegrationTestSupport {
   }
 
   @Test
-  @DisplayName("같은 3차 콜백이 두 번 오면 전략과 태그가 한 번만 저장된다")
+  @DisplayName("같은 3차 콜백이 두 번 오면 실행 전략과 태그가 한 번만 저장된다")
   void actionPlanCallbackSavesPlansOnceWhenSentTwice() {
     // given
     AnalysisRequest request = analysisRequest(AnalysisStatus.ACTION_PLAN_PROCESSING);
@@ -91,7 +91,7 @@ class CallbackIdempotencyIntegrationTest extends IntegrationTestSupport {
   }
 
   @Test
-  @DisplayName("같은 4차 콜백이 두 번 오면 세부 계획이 한 번만 저장되고 COMPLETED가 된다")
+  @DisplayName("같은 4차 콜백이 두 번 오면 상세 실행 전략이 한 번만 저장되고 COMPLETED가 된다")
   void actionDetailCallbackSavesDetailsOnceWhenSentTwice() {
     // given
     AnalysisRequest request = analysisRequest(AnalysisStatus.ACTION_PLAN_PROCESSING);
@@ -146,7 +146,7 @@ class CallbackIdempotencyIntegrationTest extends IntegrationTestSupport {
   }
 
   @Test
-  @DisplayName("폴링 시간 초과로 FAILED가 된 분석에 4차 콜백이 오면 세부 계획을 저장하지 않고 FAILED로 남는다")
+  @DisplayName("분석 시간 초과로 FAILED가 된 분석에 4차 콜백이 오면 상세 실행 전략을 저장하지 않고 FAILED로 남는다")
   void actionDetailCallbackIsIgnoredWhenAnalysisTimedOut() {
     // given
     AnalysisRequest request = analysisRequest(AnalysisStatus.ACTION_PLAN_PROCESSING);
