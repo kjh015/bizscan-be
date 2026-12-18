@@ -9,3 +9,11 @@ spring:
     redis:
       host: localhost
       port: 6379
+
+# HTTP 응답 시간을 히스토그램 버킷으로도 내보낸다. 요청 수·합계·최댓값만으로는 URI별 p95를 그릴 수 없다.
+# 시계열이 URI마다 늘어나므로 측정하는 local 프로필에만 켠다
+management:
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true

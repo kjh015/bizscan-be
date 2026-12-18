@@ -1,0 +1,55 @@
+{
+  "isSuccess": true,
+  "code": "COMMON200_1",
+  "message": "Request processed successfully.",
+  "result": {
+    "final_select": {
+      "selections": [
+        {
+          "id": 1,
+          "title": "Mobile pre-order pickup for commuters",
+          "tags": [
+            "#sales",
+            "#medium",
+            "#operation"
+          ],
+          "related_swot": [
+            "S",
+            "O"
+          ],
+          "final_reason": "Combine value-for-money beans with commuter demand to raise turnover."
+        },
+        {
+          "id": 2,
+          "title": "Local regulars stamp program",
+          "tags": [
+            "#revisit",
+            "#easy",
+            "#marketing"
+          ],
+          "related_swot": [
+            "S",
+            "T"
+          ],
+          "final_reason": "Keep regulars against franchise discounts through local relationships."
+        },
+        {
+          "id": 3,
+          "title": "Takeout-only menu",
+          "tags": [
+            "#average-spend",
+            "#medium",
+            "#product"
+          ],
+          "related_swot": [
+            "W",
+            "O"
+          ],
+          "final_reason": "Offset the seating limit with takeout sales."
+        }
+      ]
+    }
+  },
+  "request_id": "00000000-0000-0000-0000-000000000000",
+  "status": "ACTION_DETAIL_PROCESSING"
+}

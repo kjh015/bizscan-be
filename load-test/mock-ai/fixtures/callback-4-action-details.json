@@ -1,0 +1,85 @@
+{
+  "isSuccess": true,
+  "code": "COMMON200_1",
+  "message": "Request processed successfully.",
+  "result": {
+    "action_plan": {
+      "plans": [
+        {
+          "id": 1,
+          "title": "Mobile pre-order pickup for commuters",
+          "action_detail": [
+            {
+              "step": 1,
+              "title": "Prepare",
+              "description": "Decide the tools and menu needed for: Mobile pre-order pickup for commuters.",
+              "expected_outcome": "The scope is set."
+            },
+            {
+              "step": 2,
+              "title": "Pilot",
+              "description": "Run a two-week pilot of: Mobile pre-order pickup for commuters.",
+              "expected_outcome": "Customer response data is collected."
+            },
+            {
+              "step": 3,
+              "title": "Expand",
+              "description": "Refine and launch based on the pilot: Mobile pre-order pickup for commuters.",
+              "expected_outcome": "Sales metrics improve."
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "title": "Local regulars stamp program",
+          "action_detail": [
+            {
+              "step": 1,
+              "title": "Prepare",
+              "description": "Decide the tools and menu needed for: Local regulars stamp program.",
+              "expected_outcome": "The scope is set."
+            },
+            {
+              "step": 2,
+              "title": "Pilot",
+              "description": "Run a two-week pilot of: Local regulars stamp program.",
+              "expected_outcome": "Customer response data is collected."
+            },
+            {
+              "step": 3,
+              "title": "Expand",
+              "description": "Refine and launch based on the pilot: Local regulars stamp program.",
+              "expected_outcome": "Sales metrics improve."
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "title": "Takeout-only menu",
+          "action_detail": [
+            {
+              "step": 1,
+              "title": "Prepare",
+              "description": "Decide the tools and menu needed for: Takeout-only menu.",
+              "expected_outcome": "The scope is set."
+            },
+            {
+              "step": 2,
+              "title": "Pilot",
+              "description": "Run a two-week pilot of: Takeout-only menu.",
+              "expected_outcome": "Customer response data is collected."
+            },
+            {
+              "step": 3,
+              "title": "Expand",
+              "description": "Refine and launch based on the pilot: Takeout-only menu.",
+              "expected_outcome": "Sales metrics improve."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "request_id": "00000000-0000-0000-0000-000000000000",
+  "status": "COMPLETED"
+}

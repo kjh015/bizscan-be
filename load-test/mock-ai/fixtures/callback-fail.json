@@ -1,0 +1,8 @@
+{
+  "isSuccess": false,
+  "code": "AI_ERROR_500",
+  "message": "An error occurred during AI analysis.",
+  "result": null,
+  "request_id": "00000000-0000-0000-0000-000000000000",
+  "status": "FAILED"
+}

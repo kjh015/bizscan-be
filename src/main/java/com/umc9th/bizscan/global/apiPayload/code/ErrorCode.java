@@ -24,6 +24,15 @@ public enum ErrorCode implements BaseErrorCode {
   JWT_NOT_FOUND(HttpStatus.UNAUTHORIZED, "AUTH401_5", "JWT 토큰을 찾을 수 없습니다."),
   AUTHENTICATION_FAILED(HttpStatus.UNAUTHORIZED, "AUTH401_6", "인증에 실패했습니다."),
 
+  // 서버 간 요청 서명
+  INTERNAL_SIGNATURE_MISSING(HttpStatus.UNAUTHORIZED, "INTERNAL401_1", "서버 간 요청 서명이 없습니다."),
+  INTERNAL_SIGNATURE_EXPIRED(
+      HttpStatus.UNAUTHORIZED, "INTERNAL401_2", "서버 간 요청의 서명 시각이 허용 범위를 벗어났습니다."),
+  INTERNAL_SIGNATURE_INVALID(HttpStatus.UNAUTHORIZED, "INTERNAL401_3", "서버 간 요청 서명이 맞지 않습니다."),
+  INTERNAL_SIGNATURE_REPLAYED(HttpStatus.UNAUTHORIZED, "INTERNAL401_4", "이미 처리한 서버 간 요청입니다."),
+  INTERNAL_BODY_TOO_LARGE(
+      HttpStatus.PAYLOAD_TOO_LARGE, "INTERNAL413_1", "서버 간 요청 본문이 허용 크기를 넘었습니다."),
+
   // Member
   MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "MEMBER404_1", "사용자를 찾을 수 없습니다."),
   MEMBER_ALREADY_REGISTERED(HttpStatus.CONFLICT, "MEMBER409_1", "이미 가입된 사용자입니다."),
@@ -53,7 +62,7 @@ public enum ErrorCode implements BaseErrorCode {
   // ActionNote
   ACTION_NOTE_ALREADY_EXISTS(HttpStatus.CONFLICT, "ACTION_NOTE409_1", "이미 등록된 실행노트가 존재합니다."),
   ACTION_NOTE_NOT_FOUND(HttpStatus.NOT_FOUND, "ACTION_NOTE404_1", "실행 노트를 찾을 수 없습니다."),
-  ACTION_DETAIL_NOT_FOUND(HttpStatus.NOT_FOUND, "ACTION_DETAIL404_1", "세부 실행 전략을 찾을 수 없습니다."),
+  ACTION_DETAIL_NOT_FOUND(HttpStatus.NOT_FOUND, "ACTION_DETAIL404_1", "상세 실행 전략을 찾을 수 없습니다."),
   PAGE_INVALID(HttpStatus.BAD_REQUEST, "PAGE400_1", "유효하지 않은 페이지 범위입니다."),
 
   // SWOT

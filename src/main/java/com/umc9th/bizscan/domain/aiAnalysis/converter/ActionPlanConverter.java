@@ -9,7 +9,7 @@ import com.umc9th.bizscan.domain.aiAnalysis.enums.RelatedSwotType;
 import com.umc9th.bizscan.domain.aiAnalysis.enums.TagType;
 
 public class ActionPlanConverter {
-  // 전략(ActionPlan) 엔티티 변환
+  // 실행 전략(ActionPlan) 엔티티 변환
   public static ActionPlan toActionPlan(
       ActionPlanCallbackReqDTO.FinalSelect dto, Analysis analysis, RelatedSwotType swotType) {
     return ActionPlan.builder()
@@ -21,13 +21,13 @@ public class ActionPlanConverter {
         .build();
   }
 
-  // 전략 태그(ActionPlanTag) 엔티티 변환
+  // 실행 전략 태그(ActionPlanTag) 엔티티 변환
   public static ActionPlanTag toActionPlanTag(
       String tagContent, ActionPlan actionPlan, TagType type) {
     return ActionPlanTag.builder().actionPlan(actionPlan).content(tagContent).type(type).build();
   }
 
-  // 세부 실행 계획(ActionDetail) 엔티티 변환
+  // 상세 실행 전략(ActionDetail) 엔티티 변환
   public static ActionDetail toActionDetail(
       ActionPlanCallbackReqDTO.ActionDetail dto, ActionPlan actionPlan) {
     return ActionDetail.builder()
