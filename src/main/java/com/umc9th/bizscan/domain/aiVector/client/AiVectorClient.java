@@ -7,8 +7,8 @@ import java.util.Collections;
 import java.util.List;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -19,12 +19,18 @@ import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
 @Component
-@RequiredArgsConstructor
 @Slf4j
 public class AiVectorClient {
 
   private final FastApiProperties fastApiProperties;
-  private final RestTemplate restTemplate = new RestTemplate();
+  private final RestTemplate restTemplate;
+
+  public AiVectorClient(
+      FastApiProperties fastApiProperties,
+      @Qualifier("aiVectorRestTemplate") RestTemplate restTemplate) {
+    this.fastApiProperties = fastApiProperties;
+    this.restTemplate = restTemplate;
+  }
 
   /** [GET] 유사 매장 검색 요청 */
   public List<VectorRecommendationDto> getSimilarStores(Long storeId, String query) {

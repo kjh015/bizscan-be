@@ -1,0 +1,71 @@
+# 로컬 측정에 사용하는 인프라(MySQL·Redis·Prometheus·Grafana)를 실행한다. Spring은 IntelliJ에서 local 프로필로 따로 실행한다.
+# 배포용 docker/docker-compose.yml과 별개다. 사용법은 load-test/README.md에 있다
+#
+#   docker compose -f load-test/infra/docker-compose.yml up -d
+#
+# 포트·계정은 같은 폴더의 .env(.env.example 복사)에서 정한다.
+name: bizscan-load-test
+
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?load-test/infra/.env에 MYSQL_ROOT_PASSWORD가 필요하다}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-bizscan}
+      MYSQL_USER: ${MYSQL_USER:-bizscan}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?load-test/infra/.env에 MYSQL_PASSWORD가 필요하다}
+      TZ: Asia/Seoul
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # k6가 결과를 보낼 수 있게 원격 쓰기 수신을 켠다 (-o experimental-prometheus-rw)
+      - --web.enable-remote-write-receiver
+      - --enable-feature=native-histograms
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+
+volumes:
+  mysql-data:
+  prometheus-data:
+  grafana-data:

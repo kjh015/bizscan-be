@@ -177,6 +177,101 @@
 ![Discord](https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white)
 
 <br><br>
+## 서버 간 요청 서명
+
+Spring 서버와 AI 서버는 서로 주고받는 요청에 HMAC 서명을 적용한다. 요청을 수신한 서버는 서명을 검증한 뒤 검증에 성공한 요청만 처리한다. `bizscan-be`와 `bizscan-ai` 두 저장소의 README에는 같은 서명 규격을 명시한다.
+
+| 요청 방향 | 서명 주체 | 서명 검증 대상 API |
+| --- | --- | --- |
+| AI 서버 → Spring | `send_callback`, `get_summary_data`(요청 시도마다 새로 서명), Mock AI(`SIGN_SECRET` 설정 시) | `/api/analysis/callback/**`, `GET /api/swot/summary` |
+| Spring → AI 서버 | `aiAnalysisRestTemplate`, `aiVectorRestTemplate`(`InternalApiSigningInterceptor`) | `POST /api/analysis`, `/api/vector/**`(헬스 체크(`/health`) 제외) |
+
+### 서명 규격
+
+모든 서명 요청에는 다음 세 가지 HTTP 헤더를 포함한다.
+
+```text
+X-Bizscan-Timestamp: <epoch seconds>
+X-Bizscan-Nonce: <16바이트 난수, 소문자 16진수 32자>
+X-Bizscan-Signature: v1=<hex(HMAC-SHA256(secret, canonical))>
+```
+
+서명에 사용하는 Canonical String은 다음 형식으로 구성한다.
+
+```text
+canonical = "<timestamp>\n<nonce>\n<METHOD>\n<path>\n<정렬한 query>\n<hex(SHA-256(본문 바이트))>"
+```
+
+각 구성 요소의 규칙은 다음과 같다.
+
+- **Path**: Query String을 제외한 경로를 사용하며 URL 인코딩을 변경하지 않고 원본 경로를 그대로 사용한다. HTTP 메서드와 경로가 서명에 포함되므로 다른 API에 기존 서명을 재사용할 수 없다.
+- **Query String**: Query Parameter를 `&` 기준으로 분리한 뒤 각 Query Parameter의 이름과 값을 디코딩한다. 이때 `+`는 공백으로 처리한다. 디코딩한 이름과 값은 UTF-8 바이트 기준 RFC 3986 규칙대로 다시 인코딩한다. 영문 대소문자, 숫자, `-`, `.`, `_`, `~`만 그대로 유지하고 나머지는 대문자 `%XX` 형식으로 인코딩한다. 이후 `(이름, 값)` 순으로 정렬하고 `이름=값` 형식으로 연결한다. Query String이 없으면 빈 문자열을 사용한다.
+- **Body**: 실제 전송하는 본문 바이트를 그대로 SHA-256으로 해시한다. 본문이 없는 요청은 빈 바이트 배열의 해시를 사용한다.
+- **Nonce**: 요청마다 새로운 난수를 생성한다. 재시도 요청도 반드시 새로운 Nonce를 사용한다. Nonce 역시 서명에 포함되므로 요청이 탈취되더라도 Nonce만 변경해 유효한 서명을 재생성할 수 없다.
+
+테스트 벡터는 Spring 서버의 `InternalApiSignerTest`와 AI 서버의 `tests/test_signing.py`에 같은 값으로 들어 있다.
+
+### 서명 검증 및 재전송 방지
+
+요청을 수신한 서버는 다음 순서로 서명을 검증한다.
+
+1. **필수 헤더 확인**: 서명 관련 헤더가 모두 있는지 확인한다.
+2. **Timestamp 검증**: Timestamp가 현재 시각 기준 ±300초 이내인지 확인한다.
+3. **Nonce 형식 검증**: Nonce가 소문자 16진수 32자 형식인지 확인한다.
+4. **Signature 검증**: 수신한 서명과 서버에서 계산한 서명을 상수 시간 비교(Constant-time Comparison)로 검증한다.
+5. **재전송 여부 확인**: 이미 처리한 Nonce인지 확인한다. 처리한 Nonce는 600초 동안 보관한다.
+
+검증 단계 중 하나라도 실패하면 HTTP 401로 요청을 거부한다.
+
+재전송 방지를 위한 Nonce 저장소는 서버별로 다르게 구성한다.
+
+- **Spring 서버**: Redis에 `internal:nonce:<nonce>` 키로 저장한다.
+- **AI 서버**: 프로세스 메모리에 저장한다.
+
+따라서 같은 초에 같은 본문으로 요청하더라도 Nonce가 다르면 서명이 서로 달라지므로 두 요청 모두 정상적으로 처리할 수 있다.
+
+### Spring 서버의 추가 처리
+
+Spring 서버는 서명 검증 전에 요청 본문을 읽는다. 비정상적으로 큰 요청의 메모리 사용을 제한하도록 본문 크기 상한을 사전에 설정한다.
+
+- 본문 크기 상한은 `internal-api.max-body-size` 설정으로 지정하며 기본값은 1MB다.
+- `Content-Length`가 상한을 초과하면 본문을 읽지 않고 HTTP 413으로 거부한다.
+- `Content-Length`가 없거나 본문 크기를 사전에 알 수 없는 경우에도 설정한 상한까지만 읽으며 상한을 초과하면 HTTP 413으로 거부한다.
+
+서명 검증에 성공한 요청에는 `ROLE_INTERNAL_API` 역할을 부여한다. 콜백 및 요약 API는 Spring Security 권한 규칙에서도 이 역할을 요구한다.
+
+서명 검증 대상 경로와 역할 검사 대상 경로가 서로 달라지지 않도록 두 설정 모두 `InternalApiSignatureFilter.PROTECTED`에 정의된 같은 경로 목록을 사용한다.
+
+### 오류 코드
+
+Spring 서버는 서명 검증 실패 및 본문 크기 상한 초과 시 다음 오류 코드를 반환한다.
+
+| 오류 코드 | 발생 조건 |
+| --- | --- |
+| `INTERNAL401_1` | 필수 헤더 누락(Nonce 헤더 포함) |
+| `INTERNAL401_2` | Timestamp 허용 범위 초과 |
+| `INTERNAL401_3` | 서명 불일치(Timestamp·Nonce 형식 오류, 깨진 Query String 인코딩 포함) |
+| `INTERNAL401_4` | 이미 처리한 Nonce 재사용 |
+| `INTERNAL413_1` | 요청 본문 크기 상한 초과 |
+
+로그에는 오류 발생 사유와 요청 URI만 기록한다.
+
+AI 서버도 서명 검증 실패와 본문 크기 상한 초과에 같은 오류 코드로 응답한다. AI 서버 전용 코드(`INTERNAL422_1` 등)는 `bizscan-ai` README의 「오류 응답」 항목을 참고한다.
+
+### 로컬 실행 설정
+
+Spring 서버와 AI 서버 모두 `INTERNAL_API_SECRET` 환경 변수를 설정해야 한다.
+
+- `INTERNAL_API_SECRET`에는 32바이트 이상의 임의 문자열을 설정한다.
+- 두 서버에 같은 값을 설정해야 한다.
+- IntelliJ 실행 구성의 환경 변수 또는 셸 환경 변수로 설정할 수 있다.
+- 환경 변수가 없거나 길이가 32바이트 미만이면 Spring 서버는 기동하지 않는다.
+- 실제 Secret 값은 저장소에 커밋하지 않는다.
+- 통합 테스트에서는 `application-test.yml`에 정의된 테스트 전용 Secret을 사용한다.
+
+Mock AI 서버 및 k6 부하 테스트 관련 설정은 `load-test/README.md`의 「서버 간 요청 서명」 항목을 참고한다.
+
+<br><br>
 ## 협업 규칙
 
 ### 1) Git 브랜치 전략

@@ -3,7 +3,7 @@ package com.umc9th.bizscan.domain.aiAnalysis.controller;
 import com.umc9th.bizscan.domain.aiAnalysis.dto.request.AnalysisReqDTO;
 import com.umc9th.bizscan.domain.aiAnalysis.dto.response.*;
 import com.umc9th.bizscan.domain.aiAnalysis.enums.SwotType;
-import com.umc9th.bizscan.domain.aiAnalysis.service.AiAnalysisService;
+import com.umc9th.bizscan.domain.aiAnalysis.facade.AiAnalysisFacade;
 import com.umc9th.bizscan.global.apiPayload.ApiResponse;
 import com.umc9th.bizscan.global.apiPayload.code.ErrorCode;
 import com.umc9th.bizscan.global.apiPayload.code.SuccessCode;
@@ -28,7 +28,7 @@ import org.springframework.web.bind.annotation.*;
 @Slf4j
 public class AiAnalysisController {
 
-  private final AiAnalysisService aiAnalysisService;
+  private final AiAnalysisFacade aiAnalysisFacade;
 
   // 분석 요청 (프론트에서 최초 1회 호출)
   @Operation(
@@ -65,7 +65,7 @@ public class AiAnalysisController {
 
     String email = user.getUsername();
 
-    return ApiResponse.onSuccess(SuccessCode.OK, aiAnalysisService.analyzeStore(request, email));
+    return ApiResponse.onSuccess(SuccessCode.OK, aiAnalysisFacade.analyzeStore(request, email));
   }
 
   // 분석 상태 조회 (폴링용)
@@ -80,7 +80,7 @@ public class AiAnalysisController {
     """)
   @GetMapping("/{requestId}/status")
   public ApiResponse<AnalysisStatusResponse> getStatus(@PathVariable String requestId) {
-    return ApiResponse.onSuccess(SuccessCode.OK, aiAnalysisService.getAnalysisStatus(requestId));
+    return ApiResponse.onSuccess(SuccessCode.OK, aiAnalysisFacade.getAnalysisStatus(requestId));
   }
 
   // AI 캐치프레이즈 badge
@@ -105,7 +105,7 @@ public class AiAnalysisController {
   @GetMapping("/catchphrase")
   public ApiResponse<CatchphraseResponse> getCatchphrase(
       @Parameter(description = "매장 ID", example = "1") @RequestParam Long storeId) {
-    return ApiResponse.onSuccess(SuccessCode.OK, aiAnalysisService.getLatestCatchphrase(storeId));
+    return ApiResponse.onSuccess(SuccessCode.OK, aiAnalysisFacade.getLatestCatchphrase(storeId));
   }
 
   // SWOT 대시보드
@@ -122,7 +122,7 @@ public class AiAnalysisController {
   @GetMapping("/swots")
   public ApiResponse<List<AnalysisResDTO.SwotDTO>> getDashboardSwot(
       @Parameter(description = "매장 ID", example = "1") @RequestParam Long storeId) {
-    return ApiResponse.onSuccess(SuccessCode.OK, aiAnalysisService.getSwots(storeId));
+    return ApiResponse.onSuccess(SuccessCode.OK, aiAnalysisFacade.getSwots(storeId));
   }
 
   // AI 정밀 진단
@@ -139,7 +139,7 @@ public class AiAnalysisController {
   @GetMapping("/swots/{swotId}/diagnosis")
   public ApiResponse<DiagnosisResponse> getDiagnose(
       @Parameter(description = "SWOT 아이템 ID", example = "10") @PathVariable Long swotId) {
-    return ApiResponse.onSuccess(SuccessCode.OK, aiAnalysisService.getDiagnosis(swotId));
+    return ApiResponse.onSuccess(SuccessCode.OK, aiAnalysisFacade.getDiagnosis(swotId));
   }
 
   // 맞춤 실행 전략
@@ -160,7 +160,7 @@ public class AiAnalysisController {
           @RequestParam(required = false)
           SwotType swotType) {
     return ApiResponse.onSuccess(
-        SuccessCode.OK, aiAnalysisService.getActionPlans(storeId, swotType));
+        SuccessCode.OK, aiAnalysisFacade.getActionPlans(storeId, swotType));
   }
 
   @Operation(
@@ -177,6 +177,6 @@ public class AiAnalysisController {
   public ApiResponse<AnalysisResDTO.ActionPlanDetailDTO> getActionPlanDetail(
       @Parameter(description = "조회할 실행 전략 ID", example = "1") @PathVariable Long actionPlanId) {
     return ApiResponse.onSuccess(
-        SuccessCode.OK, aiAnalysisService.getActionPlanDetail(actionPlanId));
+        SuccessCode.OK, aiAnalysisFacade.getActionPlanDetail(actionPlanId));
   }
 }

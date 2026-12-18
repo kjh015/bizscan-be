@@ -1,0 +1,179 @@
+﻿# k6 실행 도우미 (Windows PowerShell). 긴 docker 명령을 감싼다. 실제로 실행하는 명령은 화면에 먼저 출력한다.
+#
+# 사용: 저장소 루트의 lt.cmd로 실행한다(PowerShell은 .\lt, cmd는 lt). README 참고
+#   lt seed-members       시드 회원 생성 (회원가입 API)
+#   lt seed-stores        시드 매장 생성 (load-test/infra의 MySQL에 SQL 실행)
+#   lt smoke              분석 1건이 COMPLETED까지 가는지 확인
+#   lt reset-analyses     시드 매장의 분석을 모두 지운다 (측정을 다시 실행하기 전)
+#   lt callback-race      즉시 콜백 (Mock AI instant)
+#   lt ai-hang            AI 서버 무응답 (Mock AI hang)
+#   lt analysis-latency   분석 요청 응답 시간 (Mock AI normal / sync)
+#   lt callback-duplicate 같은 콜백 동시 중복 (Mock AI duplicate)
+#   lt callback-late      폴링 시간 초과 뒤 늦은 4차 콜백 (Mock AI late)
+#   lt check-callbacks    시드 매장 분석의 저장 건수를 기대값과 비교한다
+#   lt callback-overhead  콜백 처리 전후 성능 비교 (Mock AI normal / duplicate)
+#   lt signature-attacks  서명 없는·위조·변조·재전송 요청이 거부되는지 확인 (.env에 INTERNAL_API_SECRET 필요)
+#   lt smoke -Vars ANALYSIS_TIMEOUT_MS=60000     환경 변수 추가 (여러 개는 쉼표로 구분한다)
+#
+# 자동으로 하는 것: testid 태그(<이름>-<월일>-<시분>), Prometheus가 켜져 있으면 결과 전송, 요약 JSON 저장(results/raw/)
+# lt.cmd 없이 직접: .\load-test\run.ps1 smoke (실행 정책 때문에 막히면 powershell -ExecutionPolicy Bypass -File .\load-test\run.ps1 smoke)
+param(
+    # 짧은 이름(위 목록)이나 k6 스크립트 경로(load-test 기준)를 받는다
+    [Parameter(Mandatory = $true, Position = 0)][string]$Script,
+    # Grafana k6 대시보드의 testid로 사용한다. 주지 않으면 <이름>-<월일>-<시분>으로 지정한다
+    [string]$Tag,
+    # 스크립트에 넘길 환경 변수를 KEY=VALUE로 받는다. 여러 개는 쉼표로 구분한다: VUS=20,DURATION=10m
+    [string[]]$Vars = @(),
+    # Prometheus로 결과를 보내지 않는다 (기본: Prometheus가 켜져 있으면 보낸다)
+    [switch]$NoPrometheus,
+    # 요약 JSON(results/raw/)을 남기지 않는다
+    [switch]$NoSummary,
+    [string]$K6Image = 'grafana/k6:1.3.0',
+    # 그 밖의 k6 옵션은 그대로 전달한다. 예: --vus 2
+    [Parameter(ValueFromRemainingArguments = $true)][string[]]$K6Args
+)
+
+$ErrorActionPreference = 'Stop'
+$root = $PSScriptRoot
+
+# 짧은 이름마다 스크립트 경로와 미리 넣을 환경 변수를 정의한다
+$presets = @{
+    'smoke'            = @{ Path = 'scenarios/smoke.js'; Vars = @() }
+    'seed-members'     = @{ Path = 'seed/seed-members.js'; Vars = @() }
+    'callback-race'    = @{ Path = 'scenarios/callback-race.js'; Vars = @() }
+    'ai-hang'          = @{ Path = 'scenarios/ai-hang.js'; Vars = @() }
+    'analysis-latency' = @{ Path = 'scenarios/analysis-latency.js'; Vars = @() }
+    'callback-duplicate' = @{ Path = 'scenarios/callback-duplicate.js'; Vars = @() }
+    'callback-late'    = @{ Path = 'scenarios/callback-late.js'; Vars = @() }
+    'callback-overhead' = @{ Path = 'scenarios/callback-overhead.js'; Vars = @() }
+    'signature-attacks' = @{ Path = 'scenarios/signature-attacks.js'; Vars = @() }
+}
+# 이 이름들은 k6 대신 infra MySQL 컨테이너에서 SQL을 실행한다
+$sqlCommands = @{
+    'seed-stores'    = 'seed/seed-stores.sql'
+    'reset-analyses' = 'seed/reset-analyses.sql'
+    'check-callbacks' = 'seed/check-callbacks.sql'
+}
+
+function Read-EnvFile([string]$file) {
+    $values = @{}
+    if (Test-Path $file) {
+        foreach ($line in Get-Content -Encoding UTF8 $file) {
+            if ($line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$') {
+                $values[$Matches[1]] = $Matches[2].Trim()
+            }
+        }
+    }
+    return $values
+}
+
+function Test-Url([string]$url) {
+    try {
+        Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 2 | Out-Null
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+$envFile = Join-Path $root '.env'
+if (-not (Test-Path $envFile)) {
+    throw 'load-test/.env가 없다. .env.example을 복사해 SEED_PASSWORD를 채운다'
+}
+$k6Env = Read-EnvFile $envFile
+
+# PowerShell 5.1은 Stop 상태에서 외부 명령의 stderr를 오류로 바꿔 멈추므로, 확인하는 동안만 Continue로 지정한다
+$ErrorActionPreference = 'Continue'
+docker version --format '{{.Server.Version}}' 2>$null | Out-Null
+$dockerReady = $LASTEXITCODE -eq 0
+$ErrorActionPreference = 'Stop'
+if (-not $dockerReady) {
+    throw 'Docker에 연결할 수 없다. Docker Desktop을 실행한 뒤 다시 시도한다'
+}
+
+# seed-stores, reset-analyses: k6가 아니라 infra MySQL 컨테이너에서 SQL을 실행한다
+if ($sqlCommands.ContainsKey($Script)) {
+    $sqlFile = $sqlCommands[$Script]
+    $infraDir = Join-Path $root 'infra'
+    $infraEnv = Read-EnvFile (Join-Path $infraDir '.env')
+    if (-not $infraEnv['MYSQL_ROOT_PASSWORD'] -or -not $infraEnv['MYSQL_DATABASE']) {
+        throw 'load-test/infra/.env에 MYSQL_ROOT_PASSWORD, MYSQL_DATABASE가 필요하다 (.env.example 참고)'
+    }
+    $prefix = if ($k6Env['ACCOUNT_PREFIX']) { $k6Env['ACCOUNT_PREFIX'] } else { 'loadtest' }
+    if ($prefix -notmatch '^[a-z0-9]{1,16}$') {
+        throw "ACCOUNT_PREFIX는 영문 소문자·숫자 16자 이하여야 한다: $prefix"
+    }
+    $sql = "SET @prefix = '$prefix';`n" + (Get-Content -Raw -Encoding UTF8 (Join-Path $root $sqlFile))
+    $composeFile = Join-Path $infraDir 'docker-compose.yml'
+    Write-Host "> docker compose -f $composeFile exec -T mysql mysql -uroot -p*** $($infraEnv['MYSQL_DATABASE']) < $sqlFile (prefix=$prefix)" -ForegroundColor DarkGray
+    $OutputEncoding = New-Object System.Text.UTF8Encoding $false
+    $ErrorActionPreference = 'Continue'
+    $sql | docker compose -f $composeFile exec -T -e "MYSQL_PWD=$($infraEnv['MYSQL_ROOT_PASSWORD'])" mysql mysql -uroot --default-character-set=utf8mb4 $infraEnv['MYSQL_DATABASE']
+    exit $LASTEXITCODE
+}
+
+if ($presets.ContainsKey($Script)) {
+    $path = $presets[$Script].Path
+    $presetVars = $presets[$Script].Vars
+} else {
+    $path = $Script -replace '\\', '/'
+    $presetVars = @()
+}
+if (-not (Test-Path (Join-Path $root $path))) {
+    throw "스크립트가 없다: $path (짧은 이름: $((@($presets.Keys) + @($sqlCommands.Keys) | Sort-Object) -join ', '))"
+}
+$isSeed = $path -like 'seed/*'
+
+if (-not $Tag) {
+    $baseName = if ($presets.ContainsKey($Script)) { $Script } else { [IO.Path]::GetFileNameWithoutExtension($path) }
+    $Tag = "$baseName-$(Get-Date -Format 'MMdd-HHmm')"
+}
+
+$dockerArgs = @('run', '--rm', '-i', '--env-file', $envFile, '-v', "${root}:/load-test", '-w', '/load-test', $K6Image, 'run')
+if (-not $NoPrometheus -and -not $isSeed) {
+    # .env의 원격 쓰기 주소(컨테이너 기준)를 호스트 기준으로 바꿔 Prometheus가 실행 중인지 확인한다
+    $rwUrl = $k6Env['K6_PROMETHEUS_RW_SERVER_URL']
+    $readyUrl = if ($rwUrl) { ($rwUrl -replace 'host\.docker\.internal', 'localhost') -replace '/api/v1/write$', '/-/ready' } else { $null }
+    if ($readyUrl -and (Test-Url $readyUrl)) {
+        $dockerArgs += @('-o', 'experimental-prometheus-rw')
+    } else {
+        Write-Host "Prometheus($readyUrl)가 꺼져 있어 결과를 보내지 않는다 (load-test/infra에서 docker compose up -d)" -ForegroundColor Yellow
+    }
+}
+$dockerArgs += @('--tag', "testid=$Tag")
+if (-not $NoSummary -and -not $isSeed) {
+    # results/는 커밋하지 않아 새로 받은 저장소에는 없다. 폴더가 없으면 --summary-export가 실패하므로 새로 만든다
+    New-Item -ItemType Directory -Force -Path (Join-Path $root 'results/raw') | Out-Null
+    $summary = "results/raw/$(Get-Date -Format 'yyyy-MM-dd-HHmmss')-$Tag.json"
+    $dockerArgs += @('--summary-export', $summary)
+}
+# 사용자가 준 값이 프리셋 값보다 뒤에 오므로 같은 이름이면 사용자 값이 사용된다
+$allVars = @($presetVars) + (($Vars -join ',') -split ',')
+foreach ($pair in $allVars) {
+    if (-not $pair) { continue }
+    if ($pair -notmatch '^[A-Za-z_][A-Za-z0-9_]*=') {
+        throw "-Vars는 KEY=VALUE 형식이다: $pair"
+    }
+    $dockerArgs += @('-e', $pair)
+}
+if ($K6Args) {
+    $dockerArgs += $K6Args
+}
+$dockerArgs += $path
+
+Write-Host "> docker $($dockerArgs -join ' ')" -ForegroundColor DarkGray
+
+# k6는 경고·진행 상황을 stderr로 출력한다. PowerShell 5.1이 이를 오류로 바꿔 멈추지 않게 한다
+$ErrorActionPreference = 'Continue'
+& docker @dockerArgs
+$code = $LASTEXITCODE
+
+Write-Host "testid: $Tag (Grafana k6 대시보드의 testid에서 고른다)" -ForegroundColor DarkGray
+if (-not $NoSummary -and -not $isSeed -and (Test-Path (Join-Path $root $summary))) {
+    Write-Host "요약: load-test/$summary" -ForegroundColor DarkGray
+}
+# k6 종료 코드: 0 = 통과, 99 = 기준(threshold) 초과, 그 밖 = 실행 오류
+if ($code -eq 99) {
+    Write-Host '기준(threshold)을 넘었다' -ForegroundColor Yellow
+}
+exit $code

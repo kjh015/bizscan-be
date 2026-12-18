@@ -12,6 +12,11 @@ import org.hibernate.annotations.OnDeleteAction;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
 @SuperBuilder
+@Table(
+    uniqueConstraints =
+        @UniqueConstraint(
+            name = "uk_action_detail_plan_step",
+            columnNames = {"action_plan_id", "step"}))
 public class ActionDetail extends BaseEntity {
   @Id
   @GeneratedValue(strategy = GenerationType.IDENTITY)

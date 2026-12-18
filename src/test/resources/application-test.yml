@@ -1,0 +1,33 @@
+# 통합 테스트 전용 설정 (IntegrationTestSupport가 test 프로필로 기동한다).
+# DB·Redis 주소는 Testcontainers가 넣는다. 외부 API 키는 호출하지 않는 더미 값이다.
+spring:
+  jpa:
+    show-sql: false
+    hibernate:
+      ddl-auto: create-drop
+    properties:
+      hibernate:
+        format_sql: false
+
+  sql:
+    init:
+      mode: never
+
+naver:
+  ad:
+    api-key: test-naver-api-key
+    secret-key: test-naver-secret-key
+    customer-id: test-naver-customer-id
+
+kakao:
+  api:
+    key: test-kakao-api-key
+
+app:
+  jwt:
+    # Base64로 디코딩해 HS256 키로 사용한다(32바이트 이상). 테스트 전용 값
+    secret: dGVzdC1vbmx5LWp3dC1zZWNyZXQtZm9yLWJpenNjYW4taW50ZWdyYXRpb24tdGVzdHM=
+
+internal-api:
+  # 테스트 전용 값이다. testsupport.InternalApiRequests.TEST_SECRET과 같아야 한다
+  secret: test-only-internal-api-secret-for-bizscan-integration
