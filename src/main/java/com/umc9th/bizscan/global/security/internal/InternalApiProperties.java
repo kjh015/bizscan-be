@@ -9,7 +9,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.util.unit.DataSize;
 
-/** Spring과 AI 서버가 서로 보내는 요청에 서명할 때 사용하는 설정이다. */
+/** 백엔드 서버와 AI 서버가 서로 보내는 요청에 서명할 때 사용하는 설정이다. */
 @Getter
 @Setter
 @Configuration

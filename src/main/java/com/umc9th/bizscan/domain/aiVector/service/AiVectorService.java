@@ -209,10 +209,10 @@ public class AiVectorService {
         if (analysisOpt.isPresent()) {
           Analysis analysis = analysisOpt.get();
 
-          // 2. FastAPI 전송용 DTO 생성
+          // 2. AI 서버 전송용 DTO 생성
           StoreSwotIngestRequestDto requestDto = createIngestDto(store, analysis);
 
-          // 3. FastAPI 호출 (Ingest)
+          // 3. AI 서버 호출 (Ingest)
           aiVectorClient.ingestSwotData(requestDto);
 
           successCount++;

@@ -9,7 +9,7 @@
 #   lt ai-hang            AI 서버 무응답 (Mock AI hang)
 #   lt analysis-latency   분석 요청 응답 시간 (Mock AI normal / sync)
 #   lt callback-duplicate 같은 콜백 동시 중복 (Mock AI duplicate)
-#   lt callback-late      폴링 시간 초과 뒤 늦은 4차 콜백 (Mock AI late)
+#   lt callback-late      분석 시간 초과 뒤 늦은 4차 콜백 (Mock AI late)
 #   lt check-callbacks    시드 매장 분석의 저장 건수를 기대값과 비교한다
 #   lt callback-overhead  콜백 처리 전후 성능 비교 (Mock AI normal / duplicate)
 #   lt signature-attacks  서명 없는·위조·변조·재전송 요청이 거부되는지 확인 (.env에 INTERNAL_API_SECRET 필요)
@@ -88,7 +88,7 @@ function Test-Url([string]$url) {
     }
 }
 
-# detect-delay, polling-stats: Spring이 기록한 지표를 infra Prometheus에서 조회한다
+# detect-delay, polling-stats: 백엔드 서버가 기록한 지표를 infra Prometheus에서 조회한다
 function Invoke-PrometheusQueries([System.Collections.Specialized.OrderedDictionary]$queries, [string]$title) {
     if ($Range -notmatch '^\d+[smhd]$') {
         throw "-Range는 30m, 1h처럼 숫자와 단위(s, m, h, d)로 지정한다: $Range"
@@ -134,7 +134,7 @@ if ($Script -eq 'polling-stats') {
     $uri = 'uri="/api/analysis/{requestId}/status"'
     $unitSeconds = @{ s = 1; m = 60; h = 3600; d = 86400 }
     $rangeSeconds = [int]$Range.Substring(0, $Range.Length - 1) * $unitSeconds[$Range.Substring($Range.Length - 1)]
-    # p50·p95는 Spring을 percentiles-histogram을 켜고 실행해야 나온다. 끄면 NaN이다
+    # p50·p95는 백엔드 서버를 percentiles-histogram을 켜고 실행해야 나온다. 끄면 NaN이다
     # 요청 수는 detect-delay와 같이 누적값 차이로 계산한다
     $count = "(sum(http_server_requests_seconds_count{$uri}) - (sum(http_server_requests_seconds_count{$uri} offset $Range) or vector(0)))"
     $non2xx = "((sum(http_server_requests_seconds_count{$uri,outcome!=`"SUCCESS`"}) or vector(0)) - (sum(http_server_requests_seconds_count{$uri,outcome!=`"SUCCESS`"} offset $Range) or vector(0)))"

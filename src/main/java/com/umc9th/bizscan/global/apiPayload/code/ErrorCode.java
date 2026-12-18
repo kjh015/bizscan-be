@@ -62,7 +62,7 @@ public enum ErrorCode implements BaseErrorCode {
   // ActionNote
   ACTION_NOTE_ALREADY_EXISTS(HttpStatus.CONFLICT, "ACTION_NOTE409_1", "이미 등록된 실행노트가 존재합니다."),
   ACTION_NOTE_NOT_FOUND(HttpStatus.NOT_FOUND, "ACTION_NOTE404_1", "실행 노트를 찾을 수 없습니다."),
-  ACTION_DETAIL_NOT_FOUND(HttpStatus.NOT_FOUND, "ACTION_DETAIL404_1", "세부 실행 전략을 찾을 수 없습니다."),
+  ACTION_DETAIL_NOT_FOUND(HttpStatus.NOT_FOUND, "ACTION_DETAIL404_1", "상세 실행 전략을 찾을 수 없습니다."),
   PAGE_INVALID(HttpStatus.BAD_REQUEST, "PAGE400_1", "유효하지 않은 페이지 범위입니다."),
 
   // SWOT

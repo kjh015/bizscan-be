@@ -1,7 +1,7 @@
 // smoke: 로그인 → 분석 요청 → 완료까지 폴링을 1건 실행한다. 스크립트·서버·Mock AI 서버가 연동되는지만 확인하고 수치는 확인하지 않는다.
 // 통과 기준: 분석 1건이 COMPLETED가 되고 HTTP 실패가 0건이다.
 //
-// 준비: Mock AI 서버(normal 모드)와 로컬 Spring을 실행하고 시드 계정·매장을 만든다 (load-test/README.md)
+// 준비: Mock AI 서버(normal 모드)와 로컬 백엔드 서버를 실행하고 시드 계정·매장을 만든다 (load-test/README.md)
 import { check } from 'k6';
 
 import { getMyStore, result } from '../lib/api.js';

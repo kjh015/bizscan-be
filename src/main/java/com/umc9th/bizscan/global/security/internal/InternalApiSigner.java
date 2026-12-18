@@ -17,7 +17,7 @@ import javax.crypto.spec.SecretKeySpec;
 import org.springframework.stereotype.Component;
 
 /**
- * Spring과 AI 서버 사이의 요청 서명을 만들고 확인한다. AI 서버({@code bizscan-ai}의 {@code app/utils/signing.py})와 같은
+ * 백엔드 서버와 AI 서버 사이의 요청 서명을 만들고 확인한다. AI 서버({@code bizscan-ai}의 {@code app/utils/signing.py})와 같은
  * 규격이다.
  *
  * <pre>

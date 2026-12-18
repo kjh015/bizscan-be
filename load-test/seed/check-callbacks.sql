@@ -1,5 +1,5 @@
 -- 시드 매장의 분석마다 콜백으로 저장된 결과 수를 세고 기대값과 다른 분석이 몇 건인지 출력한다. callback-duplicate·callback-late·callback-overhead 뒤에 쓴다.
--- 기대값은 Mock AI 픽스처 기준으로 SWOT 4, 전략 3, 세부 계획 9다. COMPLETED가 아닌 분석은 세부 계획이 없어야 한다.
+-- 기대값은 Mock AI 픽스처 기준으로 SWOT 4, 실행 전략 3, 상세 실행 전략 9다. COMPLETED가 아닌 분석은 상세 실행 전략이 없어야 한다.
 -- run.ps1(lt check-callbacks)이 앞에 SET @prefix = '<ACCOUNT_PREFIX>'; 를 붙여 실행한다.
 SET @prefix = COALESCE(@prefix, 'loadtest');
 

@@ -10,7 +10,7 @@
 //       시드 계정·매장을 ANALYSIS_COUNT개 만들고 이전 측정의 분석은 lt reset-analyses로 지운다
 // 지표:
 //   - k6: analysis_e2e_ms, http_req_duration{name:analysis_status}(폴링), http_req_duration·http_req_failed{name:member_me}
-//   - 콜백 처리 시간은 Spring의 http_server_requests_seconds로 확인한다. p50·p95를 확인하려면 Spring을
+//   - 콜백 처리 시간은 백엔드 서버의 http_server_requests_seconds로 확인한다. p50·p95를 확인하려면 백엔드 서버를
 //     --management.metrics.distribution.percentiles-histogram.http.server.requests=true로 실행한다
 //   - HikariCP 지표는 Prometheus에서 확인한다
 import exec from 'k6/execution';

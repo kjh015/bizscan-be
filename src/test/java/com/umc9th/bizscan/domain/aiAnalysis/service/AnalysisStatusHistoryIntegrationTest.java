@@ -96,7 +96,7 @@ class AnalysisStatusHistoryIntegrationTest extends IntegrationTestSupport {
   }
 
   @Test
-  @DisplayName("폴링 시간 초과로 FAILED가 되면 FAILED 이력이 한 행 남고, 다시 폴링해도 늘지 않는다")
+  @DisplayName("분석 시간 초과로 FAILED가 되면 FAILED 이력이 한 행 남고, 다시 폴링해도 늘지 않는다")
   void timeoutRecordsFailedHistoryOnce() {
     // given
     String requestId = analysisRequest(AnalysisStatus.SWOT_PROCESSING).getRequestId();

@@ -21,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * AI 서버의 콜백을 받아 결과를 저장하고 분석 상태를 바꾼다.
  *
- * <p>AI 서버는 타임아웃·5xx면 같은 콜백을 다시 보내므로 같은 콜백이 여러 번, 동시에 올 수 있다. 분석이 폴링 시간 초과로 끝난 뒤에 늦게 올 수도 있다. 그래서 각
+ * <p>AI 서버는 타임아웃·5xx면 같은 콜백을 다시 보내므로 같은 콜백이 여러 번, 동시에 올 수 있다. 분석이 시간 초과로 끝난 뒤에 늦게 올 수도 있다. 그래서 각
  * 메서드는 분석 요청 행을 잠그고 {@link AnalysisRequest#advanceTo}로 먼저 상태 변경을 시도한 뒤, 바뀐 경우에만 결과를 저장한다. 바뀌지 않으면
  * 이미 처리했거나 끝난 분석의 콜백이므로 저장하지 않고 정상 응답한다(4xx를 받으면 AI 서버가 fail 콜백을 보낸다).
  */
@@ -69,7 +69,7 @@ public class CallbackService {
     }
   }
 
-  /** 3차 콜백: 전략 선정 결과 저장 */
+  /** 3차 콜백: 실행 전략 선정 결과 저장 */
   @Transactional
   public void saveActionPlans(ActionPlanCallbackReqDTO.FinalSelectCallbackDTO request) {
     log.info(
@@ -114,7 +114,7 @@ public class CallbackService {
         analysisRequest.getStatus());
   }
 
-  /** 4차 콜백: 상세 실행 계획 저장 */
+  /** 4차 콜백: 상세 실행 전략 저장 */
   @Transactional
   public void saveActionDetails(ActionPlanCallbackReqDTO.ActionDetailCallbackDTO request) {
     log.info("[saveActionDetails] 4차 콜백 시작 - RequestId: {}", request.requestId());
@@ -139,7 +139,7 @@ public class CallbackService {
                     return new GeneralException(ErrorCode.ACTION_PLAN_NOT_FOUND);
                   });
 
-      // 세부 실행 계획 리스트 저장
+      // 상세 실행 전략 리스트 저장
       planDto
           .actionDetail()
           .forEach(
@@ -147,7 +147,7 @@ public class CallbackService {
                   actionDetailRepository.save(
                       ActionPlanConverter.toActionDetail(detailDto, actionPlan)));
       log.debug(
-          "[saveActionDetails] 세부 실행 계획 저장 완료 - ActionPlan ID: {}, Detail Count: {}",
+          "[saveActionDetails] 상세 실행 전략 저장 완료 - ActionPlan ID: {}, Detail Count: {}",
           actionPlan.getId(),
           planDto.actionDetail().size());
     }

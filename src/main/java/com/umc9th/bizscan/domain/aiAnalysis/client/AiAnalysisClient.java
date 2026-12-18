@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
-/** AI 서버(FastAPI)에 분석을 요청한다. AI 서버는 작업을 백그라운드로 넘기고 바로 응답하며, 결과는 콜백으로 온다. */
+/** AI 서버에 분석을 요청한다. AI 서버는 작업을 백그라운드로 넘기고 바로 응답하며, 결과는 콜백으로 온다. */
 @Component
 public class AiAnalysisClient {
 

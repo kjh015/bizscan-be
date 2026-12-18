@@ -29,7 +29,7 @@ load-test/
     ai-hang.js           AI 서버 무응답 (Mock AI hang)
     analysis-latency.js  분석 요청 응답 시간 (Mock AI normal / sync)
     callback-duplicate.js 같은 콜백 동시 중복 (Mock AI duplicate)
-    callback-late.js     폴링 시간 초과 뒤 늦은 4차 콜백 (Mock AI late)
+    callback-late.js     분석 시간 초과 뒤 늦은 4차 콜백 (Mock AI late)
     callback-overhead.js 콜백 처리 전후 성능 비교 (Mock AI normal / duplicate)
     read-apis.js         로그인이 필요한 조회 API 응답 시간 (코드 전후 비교)
     real-sample.js       실제 AI 서버로 분석을 차례로 실행 (OpenAI 비용 발생)
@@ -49,8 +49,8 @@ load-test/
 | `ai-hang.js` | AI 서버가 응답하지 않을 때 분석 요청(초당 `ANALYSIS_RATE`, 기본 1)과 내 정보 조회(`GET /api/members/me`, 초당 `OTHER_RATE`, 기본 5)를 `DURATION_S`초(기본 60) 동안 함께 보낸다 | 분석 요청이 타임아웃 안에 끝나는지, 무관한 API(`member_me`)의 에러율·p95가 그대로인지. 커넥션 풀은 아래 Prometheus 쿼리로 본다 |
 | `analysis-latency.js` | 분석 `ANALYSIS_COUNT`건(기본 10)을 동시에 요청하고 완료까지 폴링한다. Mock AI 모드만 바꿔(`normal` / `sync`) 두 번 돌린다 | 분석 요청 API(`analysis_request`)의 p50·p95 |
 | `callback-duplicate.js` | AI 서버가 콜백마다 같은 본문을 `DUPLICATE_COUNT`번 동시에 보낼 때 분석 `ANALYSIS_COUNT`건(기본 50)을 `VUS`개(기본 10)로 나눠 돌린다. 1초 간격으로 폴링한다 | `analysis_completed`가 `ANALYSIS_COUNT`인지. 저장 건수는 끝난 뒤 `lt check-callbacks`로 본다 |
-| `callback-late.js` | 분석 `ANALYSIS_COUNT`건(기본 10)을 동시에 요청하고 폴링 시간 초과(5분)로 끝나기를 기다린 뒤, 4차 콜백이 온 다음인 `CHECK_AT_MS`(기본 360000, 요청 기준)에 다시 조회한다 | `status_changed_after_end`가 0인지(끝난 분석의 상태가 바뀌지 않는다). 세부 계획 저장 여부는 `lt check-callbacks`로 본다 |
-| `callback-overhead.js` | 분석 `ANALYSIS_COUNT`건(기본 100)을 `VUS`개(기본 20)로 나눠 요청하고 1초 간격으로 폴링하는 동안, 내 정보 조회(`GET /api/members/me`)를 초당 `OTHER_RATE`건(기본 5)씩 `DURATION_S`초(기본 40) 보낸다. 같은 조건으로 코드 전·후를 번갈아 돌려 비교한다 | 분석 e2e, 폴링(`analysis_status`)·`member_me`의 p95가 코드 전·후로 비슷한지. 콜백 처리 시간은 Spring의 `http_server_requests_seconds`로 본다(아래 참고) |
+| `callback-late.js` | 분석 `ANALYSIS_COUNT`건(기본 10)을 동시에 요청하고 분석 시간 초과(5분)로 끝나기를 기다린 뒤, 4차 콜백이 온 다음인 `CHECK_AT_MS`(기본 360000, 요청 기준)에 다시 조회한다 | `status_changed_after_end`가 0인지(끝난 분석의 상태가 바뀌지 않는다). 상세 실행 전략 저장 여부는 `lt check-callbacks`로 본다 |
+| `callback-overhead.js` | 분석 `ANALYSIS_COUNT`건(기본 100)을 `VUS`개(기본 20)로 나눠 요청하고 1초 간격으로 폴링하는 동안, 내 정보 조회(`GET /api/members/me`)를 초당 `OTHER_RATE`건(기본 5)씩 `DURATION_S`초(기본 40) 보낸다. 같은 조건으로 코드 전·후를 번갈아 돌려 비교한다 | 분석 e2e, 폴링(`analysis_status`)·`member_me`의 p95가 코드 전·후로 비슷한지. 콜백 처리 시간은 백엔드 서버의 `http_server_requests_seconds`로 본다(아래 참고) |
 | `signature-attacks.js` | 분석 1건을 요청해 받은 requestId로 1차 콜백을 경우마다 다르게 만들어 보낸다: 헤더 없음, nonce 없음, 301초 전 서명, 서명 뒤 본문 1바이트 변조, 다른 경로(`/fail`)의 서명 재사용, 다른 키로 서명, 가로챈 요청의 nonce만 바꿈, 정상, 정상 요청 재전송. 이어서 서명 없이 요약 API(`GET /api/swot/summary`)를 부른다 | 정상만 200이고 나머지는 401과 사유별 에러 코드(`INTERNAL401_1`~`4`)인지. 결과를 표로 출력한다. `.env`에 `INTERNAL_API_SECRET`이 필요하다 |
 | `real-sample.js` | 실제 AI 서버로 분석 `ANALYSIS_COUNT`건(기본 15)을 1 VU로 한 건씩 차례로 요청하고, 응답의 `pollingTime` 간격으로 끝날 때까지 폴링한다. 분석 사이에 `PAUSE_S`초(기본 10) 기다린다. 아래 「실제 AI 서버 실측」 참고 | `analysis_completed`가 `ANALYSIS_COUNT`인지. 끝난 뒤 `lt stage-durations`·`lt detect-delay -Range 40m`으로 단계별 소요 시간과 완료 감지 지연을 확인한다 |
 | `analysis-polling.js` | VU `VUS`개(기본 20)가 각자 매장 하나를 맡아 분석 요청 → 종료까지 폴링 → 같은 매장으로 다시 분석(`retry: true`)을 반복한다. VU마다 분석 1건으로 워밍업한 뒤(`WARMUP_MAX`, 기본 `150s`) `DURATION`(기본 `10m`) 동안 측정하고, 끝날 때 진행 중인 분석은 `GRACEFUL_STOP`(기본 `3m`) 안에서 끝까지 폴링한다. 측정 단계의 첫 분석은 VU마다 `STAGGER_S`초(기본 90) 안에서 고르게 늦춰 시작한다. `POLL_MODE=adaptive`(기본)면 응답의 `pollingTime`만큼, `fixed`면 `FIXED_MS`(기본 1000)마다 조회한다. 아래 「폴링 전략 비교」 참고 | 측정 단계(`scenario:main`)의 `polls_per_analysis`, `analysis_e2e_ms`, 상태 조회 요청 수(`http_reqs{name:analysis_status}`). 실패·시간 초과·거절이 0인지. 끝날 때 측정 단계 구간으로 `lt polling-stats`·`lt detect-delay` 명령을 출력한다 |
@@ -83,16 +83,16 @@ docker compose -f load-test/infra/docker-compose.yml up -d
 
 | 서비스 | 주소 (기본 포트) | 설명 |
 | --- | --- | --- |
-| MySQL 8.0 | `localhost:3306` | 데이터베이스. `mysql-data` 볼륨 사용. 테이블은 Spring의 `ddl-auto: update`로 생성 |
+| MySQL 8.0 | `localhost:3306` | 데이터베이스. `mysql-data` 볼륨 사용. 테이블은 백엔드 서버의 `ddl-auto: update`로 생성 |
 | Redis 7 | `localhost:6379` | 로그인 리프레시 토큰 저장 |
-| Prometheus | http://localhost:9090 | Spring 지표를 5초 간격으로 수집하고, k6 원격 쓰기 데이터 수신 |
+| Prometheus | http://localhost:9090 | 백엔드 서버 지표를 5초 간격으로 수집하고, k6 원격 쓰기 데이터 수신 |
 | Grafana | http://localhost:3000 | 로그인 없이 Admin 권한으로 접속. Prometheus 데이터 소스 자동 등록 |
 
-Spring을 실행한 뒤(3단계) Prometheus에서 **Status → Targets**로 이동해 `bizscan-local`의 상태가 `UP`인지 확인한다. Spring을 띄우기 전에는 `DOWN`으로 표시된다.
+백엔드 서버를 실행한 뒤(3단계) Prometheus에서 **Status → Targets**로 이동해 `bizscan-local`의 상태가 `UP`인지 확인한다. 백엔드 서버를 띄우기 전에는 `DOWN`으로 표시된다.
 
-Prometheus는 `host.docker.internal:8080/actuator/prometheus`에서 Spring 지표를 수집하며, k6의 원격 쓰기를 위해 `--web.enable-remote-write-receiver` 옵션으로 실행된다.
+Prometheus는 `host.docker.internal:8080/actuator/prometheus`에서 백엔드 서버 지표를 수집하며, k6의 원격 쓰기를 위해 `--web.enable-remote-write-receiver` 옵션으로 실행된다.
 
-### 3. Spring 애플리케이션 실행
+### 3. 백엔드 서버 실행
 
 IntelliJ의 Run Configuration에서 Active profiles를 `local`로 설정하고, 다음 환경 변수를 추가한다.
 
@@ -109,18 +109,18 @@ IntelliJ의 Run Configuration에서 Active profiles를 `local`로 설정하고, 
 **측정 흐름에서 외부 API 및 벡터 DB는 호출하지 않는다.**
 
 - 회원가입·로그인부터 분석 요청, 콜백, 폴링까지의 흐름에서는 Naver 및 Kakao API를 호출하지 않는다. 따라서 관련 API 키는 애플리케이션 기동을 위한 임의의 값만 설정하면 된다.
-- Spring은 분석 과정에서 Qdrant나 벡터 API(`AiVectorClient`)를 호출하지 않는다. 벡터 API는 `AiVectorController`에서만 사용한다.
+- 백엔드 서버는 분석 과정에서 Qdrant나 벡터 API(`AiVectorClient`)를 호출하지 않는다. 벡터 API는 `AiVectorController`에서만 사용한다.
 - 따라서 Mock AI 서버를 이용한 측정에는 Qdrant를 실행할 필요가 없다.
 
 ### 4. Mock AI 서버 실행
 
 ```powershell
 cd load-test\mock-ai
-$env:SIGN_SECRET='<Spring의 INTERNAL_API_SECRET과 같은 값>'
+$env:SIGN_SECRET='<백엔드 서버의 INTERNAL_API_SECRET과 같은 값>'
 uv run uvicorn main:app --port 8000
 ```
 
-Spring은 서명 없는 콜백을 401로 거부하므로 `SIGN_SECRET`을 꼭 넣는다. 서명 규격은 아래 「서버 간 요청 서명」에 있다.
+백엔드 서버는 서명 없는 콜백을 401로 거부하므로 `SIGN_SECRET`을 꼭 넣는다. 서명 규격은 아래 「서버 간 요청 서명」에 있다.
 
 서버 실행 모드와 응답 지연 설정은 `mock-ai/README.md`를 참고한다.
 
@@ -142,7 +142,7 @@ Spring은 서명 없는 콜백을 401로 거부하므로 `SIGN_SECRET`을 꼭 �
 
 시드 데이터를 생성하는 방식은 다음과 같다.
 
-- **회원:** 회원가입 API를 사용한다. 비밀번호 BCrypt 해시는 Spring에서 생성하므로 평문 비밀번호는 `.env`의 `SEED_PASSWORD`에만 보관한다.
+- **회원:** 회원가입 API를 사용한다. 비밀번호 BCrypt 해시는 백엔드 서버에서 생성하므로 평문 비밀번호는 `.env`의 `SEED_PASSWORD`에만 보관한다.
 - **매장:** 매장 생성 API는 Kakao 지오코딩을 호출하므로 SQL을 통해 직접 생성한다. 관련 SQL은 `seed/seed-stores.sql`에 있다.
 
 ## 실행
@@ -166,15 +166,15 @@ k6는 Docker 이미지 `grafana/k6:1.3.0`을 사용해 컨테이너 환경에서
 | `lt ai-hang` | AI 서버 무응답. Mock AI를 `MOCK_MODE=hang`으로 띄운다. 시드 매장이 `ANALYSIS_RATE × DURATION_S`개 필요하다 |
 | `lt callback-duplicate` | 같은 콜백 동시 중복. Mock AI를 `MOCK_MODE=duplicate`, `STAGE_DELAYS_MS=500,1000,1000,1000`으로 띄우고 `DUPLICATE_COUNT`로 겹치는 수를 정한다 |
 | `lt callback-late` | 늦은 4차 콜백. Mock AI를 `MOCK_MODE=late`, `JITTER_PCT=0`, `STAGE_DELAYS_MS=500,1000,1000,1000`으로 띄운다. 약 6분 걸린다 |
-| `lt callback-overhead` | 콜백 처리 전후 성능 비교. Mock AI를 `MOCK_MODE=normal`(또는 `duplicate`, `DUPLICATE_COUNT=2`·`3`), `STAGE_DELAYS_MS=500,1000,1000,1000`으로 띄운다. 콜백 p50·p95를 Prometheus로 보려면 Spring을 `--management.metrics.distribution.percentiles-histogram.http.server.requests=true`로 띄운다. 기계 상태가 바뀌는 영향을 줄이려고 전·후를 번갈아(전→후→전→후) 돌리고, 측정마다 먼저 `lt reset-analyses`를 실행한다 |
-| `lt check-callbacks` | 시드 매장의 분석마다 SWOT·전략·세부 계획 수를 세어 상태별 분석 수와 기대값(4·3·9)과 다른 분석 수를 출력한다 |
+| `lt callback-overhead` | 콜백 처리 전후 성능 비교. Mock AI를 `MOCK_MODE=normal`(또는 `duplicate`, `DUPLICATE_COUNT=2`·`3`), `STAGE_DELAYS_MS=500,1000,1000,1000`으로 띄운다. 콜백 p50·p95를 Prometheus로 보려면 백엔드 서버를 `--management.metrics.distribution.percentiles-histogram.http.server.requests=true`로 띄운다. 기계 상태가 바뀌는 영향을 줄이려고 전·후를 번갈아(전→후→전→후) 돌리고, 측정마다 먼저 `lt reset-analyses`를 실행한다 |
+| `lt check-callbacks` | 시드 매장의 분석마다 SWOT·실행 전략·상세 실행 전략 수를 세어 상태별 분석 수와 기대값(4·3·9)과 다른 분석 수를 출력한다 |
 | `lt signature-attacks` | 서명 없는·위조·변조·재전송 요청이 거부되는지 확인하고 경우별 응답 코드표를 출력한다. Mock AI는 아무 모드나 `SIGN_SECRET`을 넣어 띄운다 |
 | `lt stage-durations` | 시드 매장 분석의 상태 이력(`analysis_status_history`)으로 상태 전이마다 건수·평균·p50·p90·최대(ms)를 출력한다. COMPLETED까지 간 분석의 전체 소요 시간과 가장 최근 분석 1건의 이력도 함께 출력한다 |
-| `lt detect-delay` | 완료 감지 지연(분석이 COMPLETED가 된 시각부터 폴링 API가 COMPLETED를 응답한 시각까지)을 Prometheus에서 조회해 건수·평균·p50·p95·최대(ms)를 출력한다. Spring이 메트릭 `analysis_completion_detect_delay_seconds`로 기록한다. `-Range`(기본 `1h`)로 지금부터 거슬러 올라갈 구간을 정하므로 측정 직후에 측정 시간보다 조금 길게 지정한다. p50·p95는 히스토그램 구간(0.1·0.25·0.5·0.75·1·1.5·2·3·4·5·6·8·10·15·20·30·60초) 안에서 보간한 값이다. COMPLETED를 응답할 때마다 기록하므로 완료 뒤에 같은 분석을 다시 조회하면 건수가 늘어난다 |
-| `lt polling-stats` | 상태 조회 API(`/api/analysis/{requestId}/status`)의 요청 수·초당 요청 수·2xx가 아닌 응답 수·p50·p95(ms)와 HikariCP active·pending 최대를 Prometheus에서 조회한다. `-Range`·`-At`은 `detect-delay`와 같다. p50·p95는 Spring을 `percentiles-histogram`을 켜고 실행해야 나온다 |
+| `lt detect-delay` | 완료 감지 지연(분석이 COMPLETED가 된 시각부터 폴링 API가 COMPLETED를 응답한 시각까지)을 Prometheus에서 조회해 건수·평균·p50·p95·최대(ms)를 출력한다. 백엔드 서버가 메트릭 `analysis_completion_detect_delay_seconds`로 기록한다. `-Range`(기본 `1h`)로 지금부터 거슬러 올라갈 구간을 정하므로 측정 직후에 측정 시간보다 조금 길게 지정한다. p50·p95는 히스토그램 구간(0.1·0.25·0.5·0.75·1·1.5·2·3·4·5·6·8·10·15·20·30·60초) 안에서 보간한 값이다. COMPLETED를 응답할 때마다 기록하므로 완료 뒤에 같은 분석을 다시 조회하면 건수가 늘어난다 |
+| `lt polling-stats` | 상태 조회 API(`/api/analysis/{requestId}/status`)의 요청 수·초당 요청 수·2xx가 아닌 응답 수·p50·p95(ms)와 HikariCP active·pending 최대를 Prometheus에서 조회한다. `-Range`·`-At`은 `detect-delay`와 같다. p50·p95는 백엔드 서버를 `percentiles-histogram`을 켜고 실행해야 나온다 |
 | `lt analysis-polling` | 폴링 전략 비교. 아래 「폴링 전략 비교」 참고 |
 | `lt real-sample` | 실제 AI 서버로 분석을 차례로 실행한다. **OpenAI를 호출하므로 비용이 든다.** 아래 「실제 AI 서버 실측」 참고 |
-| `lt analysis-latency` | 분석 요청 응답 시간. Mock AI를 `normal`과 `sync`로 각각 띄워 두 번 돌린다. `sync`는 분석이 끝나야 응답하므로 Spring을 `AI_FASTAPI_READ_TIMEOUT=120s`로 띄운다 |
+| `lt analysis-latency` | 분석 요청 응답 시간. Mock AI를 `normal`과 `sync`로 각각 띄워 두 번 돌린다. `sync`는 분석이 끝나야 응답하므로 백엔드 서버를 `AI_FASTAPI_READ_TIMEOUT=120s`로 띄운다 |
 
 ### 실행 옵션
 
@@ -210,14 +210,14 @@ docker run --rm -i --env-file load-test/.env -v "${PWD}/load-test:/load-test" -w
 
 | 이름 | 기본값 | 설명 |
 | --- | --- | --- |
-| `BASE_URL` | 필수 | Spring 애플리케이션 주소. 로컬 주소만 허용 |
+| `BASE_URL` | 필수 | 백엔드 서버 주소. 로컬 주소만 허용 |
 | `SEED_PASSWORD` | 필수 | 시드 계정 비밀번호 |
 | `ACCOUNT_PREFIX` | `loadtest` | 시드 계정 이메일 접두사 |
 | `ACCOUNT_COUNT` | `20` | 생성할 시드 계정 수 |
-| `ANALYSIS_TIMEOUT_MS` | `360000` | 분석 1건의 최대 대기 시간 (Spring 폴링 타임아웃 5분 + 여유 시간). `callback-race`는 기본 `20000` |
+| `ANALYSIS_TIMEOUT_MS` | `360000` | 분석 1건의 최대 대기 시간 (분석 시간 초과 5분 + 여유 시간). `callback-race`는 기본 `20000` |
 | `ANALYSIS_COUNT`, `VUS` | 시나리오마다 다름 | `callback-race`, `analysis-latency`의 분석 건수와 동시 실행 수. 시드 계정·매장이 `ANALYSIS_COUNT`개 필요하다 |
 | `ANALYSIS_RATE`, `OTHER_RATE`, `DURATION_S` | `1`, `5`, `60` | `ai-hang`의 초당 분석 요청 수, 초당 내 정보 조회 수, 지속 시간(초) |
-| `INTERNAL_API_SECRET` | 없음 | `signature-attacks`가 정상·재전송 요청을 서명할 때 쓴다. Spring과 같은 값 |
+| `INTERNAL_API_SECRET` | 없음 | `signature-attacks`가 정상·재전송 요청을 서명할 때 쓴다. 백엔드 서버와 같은 값 |
 | `POLL_MODE`, `FIXED_MS`, `STRATEGY` | `adaptive`, `1000`, 자동 | `analysis-polling`의 폴링 방식, 고정 간격(ms), 결과에 남길 전략 이름 |
 | `DURATION`, `WARMUP_MAX`, `GRACEFUL_STOP`, `STAGGER_S` | `10m`, `150s`, `3m`, `90` | `analysis-polling`의 측정 시간, 워밍업 최대 시간, 측정이 끝난 뒤 진행 중인 분석을 기다리는 시간, 첫 분석을 늦추는 범위(초) |
 | `REQUEST_TIMEOUT` | `ai-hang` `60s`, `analysis-latency` `180s` | 분석 요청 HTTP 타임아웃(k6) |
@@ -254,7 +254,7 @@ HTTP 요청에는 다음과 같은 이름의 태그를 부여한다.
 
 ## 커넥션 풀·스레드 지표 (ai-hang)
 
-Tomcat 스레드 지표를 수집하려면 Spring 실행 시 `SERVER_TOMCAT_MBEANREGISTRY_ENABLED=true` 환경 변수를 설정해야 한다.
+Tomcat 스레드 지표를 수집하려면 백엔드 서버 실행 시 `SERVER_TOMCAT_MBEANREGISTRY_ENABLED=true` 환경 변수를 설정해야 한다.
 
 측정 시작 및 종료 시각을 기준으로 Prometheus의 Graph 또는 /api/v1/query에서 다음 지표를 확인한다. 쿼리의 [2m]은 실제 측정 시간에 맞게 조정한다.
 
@@ -268,7 +268,7 @@ Tomcat 스레드 지표를 수집하려면 Spring 실행 시 `SERVER_TOMCAT_MBEA
 
 같은 부하(VU 수, 측정 시간, Mock AI 지연)에서 폴링 간격 전략만 바꿔 상태 조회 요청 수와 완료 감지 지연을 비교한다. 전략끼리 겹쳐 실행하지 않는다.
 
-| 전략 | Spring 기동 인수 | `lt analysis-polling -Vars` |
+| 전략 | 백엔드 서버 기동 인수 | `lt analysis-polling -Vars` |
 | --- | --- | --- |
 | 고정 1초 | (아무 간격) | `POLL_MODE=fixed,FIXED_MS=1000` |
 | 고정 2초 | (아무 간격) | `POLL_MODE=fixed,FIXED_MS=2000` |
@@ -276,7 +276,7 @@ Tomcat 스레드 지표를 수집하려면 Spring 실행 시 `SERVER_TOMCAT_MBEA
 | 적응형(재산정, `application.yml` 기본값) | 없음 | `STRATEGY=adaptive-new` |
 
 1. Mock AI 서버를 `MOCK_MODE=normal`, 기본 지연(실측 p50 `5500,12300,64800,4300`, 지터 20%)으로 실행한다
-2. Spring을 `--management.metrics.distribution.percentiles-histogram.http.server.requests=true`와 위 기동 인수로 실행한다. 전략마다 새로 실행한다
+2. 백엔드 서버를 `--management.metrics.distribution.percentiles-histogram.http.server.requests=true`와 위 기동 인수로 실행한다. 전략마다 새로 실행한다
 3. `lt reset-analyses`로 이전 분석을 지운다
 4. `lt analysis-polling -Vars ...`로 실행한다. 워밍업 2분 30초 + 측정 10분 + 남은 분석 약 2분이 걸린다
 5. 끝날 때 출력되는 `lt polling-stats -Range ... -At ...`과 `lt detect-delay -Range ... -At ...`을 실행해 측정 단계 구간의 서버 값을 저장한다. 같은 구간이라 나중에 실행해도 값이 같다
@@ -284,12 +284,12 @@ Tomcat 스레드 지표를 수집하려면 Spring 실행 시 `SERVER_TOMCAT_MBEA
 
 ## 서버 간 요청 서명
 
-Spring과 AI 서버(`bizscan-ai`)는 서로 보내는 요청에 HMAC 서명을 붙이고, 받는 쪽은 서명한 요청만 처리한다. 규격은 저장소 루트 `README.md`의 「서버 간 요청 서명」에 있다(`bizscan-ai` README에도 같은 내용이 있다).
+백엔드 서버와 AI 서버(`bizscan-ai`)는 서로 보내는 요청에 HMAC 서명을 붙이고, 받는 쪽은 서명한 요청만 처리한다. 규격은 저장소 루트 `README.md`의 「서버 간 요청 서명」에 있다(`bizscan-ai` README에도 같은 내용이 있다).
 
 키는 환경 변수 `INTERNAL_API_SECRET`(32바이트 이상, 두 서버가 같은 값)으로만 넣는다. 저장소에 실제 값을 넣지 않는다.
 
-- Spring: IntelliJ 실행 구성의 환경 변수, 또는 `java -jar`이면 셸 환경 변수 `INTERNAL_API_SECRET`. `application.yml`이 `internal-api.secret`으로 읽는다
-- AI 서버: `bizscan-ai/.env`에 `INTERNAL_API_SECRET`과 `ALLOWED_CALLBACK_ORIGINS=http://localhost:8080`(콜백을 보내도 되는 Spring 주소, 쉼표로 여러 개)
+- 백엔드 서버: IntelliJ 실행 구성의 환경 변수, 또는 `java -jar`이면 셸 환경 변수 `INTERNAL_API_SECRET`. `application.yml`이 `internal-api.secret`으로 읽는다
+- AI 서버: `bizscan-ai/.env`에 `INTERNAL_API_SECRET`과 `ALLOWED_CALLBACK_ORIGINS=http://localhost:8080`(콜백을 보내도 되는 백엔드 서버 주소, 쉼표로 여러 개)
 - Mock AI: `SIGN_SECRET`
 - k6 `signature-attacks`: `load-test/.env`의 `INTERNAL_API_SECRET`
 
@@ -299,7 +299,7 @@ Spring과 AI 서버(`bizscan-ai`)는 서로 보내는 요청에 HMAC 서명을 �
 
 실제 AI 서버 측정 시에는 `src/main/resources/data/bizscan_dump.sql`을 infra MySQL에 적용한다. 덤프 파일에는 테이블 생성 구문과 데이터가 모두 포함되어 있다.
 
-> **주의:** 덤프를 적용하면 Spring에서 생성한 `tb_store_crawling_data` 테이블도 삭제한 후 다시 생성된다. 기존 데이터가 삭제되므로 적용 전 주의해야 한다.
+> **주의:** 덤프를 적용하면 백엔드 서버에서 생성한 `tb_store_crawling_data` 테이블도 삭제한 후 다시 생성된다. 기존 데이터가 삭제되므로 적용 전 주의해야 한다.
 
 Windows PowerShell 5.1은 외부 명령에 문자열을 ASCII로 넘겨 한글이 깨지므로, 먼저 다음 설정을 실행한다.
 
@@ -320,8 +320,8 @@ Mock AI 서버의 단계별 지연(`STAGE_DELAYS_MS`)을 실제 값으로 맞추
 **비용:** 분석 1건에 채팅 모델 호출이 약 8회(SWOT 1, 캐치프레이즈 1, 후보 전략 1, 평가 1, 최종 선택 1, 세부 계획 = 선택된 전략 수, 보통 3) 발생한다. Qdrant가 켜져 있으면 SWOT 4항목의 임베딩 호출 4회가 더해진다. 15건이면 채팅 약 120회, 임베딩 최대 60회다.
 
 1. 위 「공공데이터」대로 덤프를 적용한다
-2. Mock AI 서버를 끄고 실제 AI 서버(`bizscan-ai`)를 8000 포트로 실행한다. `bizscan-ai/.env`에 OpenAI 키, `INTERNAL_API_SECRET`(Spring과 같은 값), `ALLOWED_CALLBACK_ORIGINS=http://localhost:8080`을 넣는다
-3. Spring을 실행하고 시드 계정·매장이 `ANALYSIS_COUNT`개 이상인지 확인한다(`lt seed-members -Vars ACCOUNT_COUNT=15`, `lt seed-stores`)
+2. Mock AI 서버를 끄고 실제 AI 서버(`bizscan-ai`)를 8000 포트로 실행한다. `bizscan-ai/.env`에 OpenAI 키, `INTERNAL_API_SECRET`(백엔드 서버와 같은 값), `ALLOWED_CALLBACK_ORIGINS=http://localhost:8080`을 넣는다
+3. 백엔드 서버를 실행하고 시드 계정·매장이 `ANALYSIS_COUNT`개 이상인지 확인한다(`lt seed-members -Vars ACCOUNT_COUNT=15`, `lt seed-stores`)
 4. `lt reset-analyses`로 이전 분석과 상태 이력을 지운다
 5. `lt smoke`로 1건이 COMPLETED가 되는지 먼저 확인한다
 6. `lt real-sample -Vars ANALYSIS_COUNT=15`로 실행한다. 분석 1건에 약 1~2분, 15건에 약 30분 걸린다

@@ -1,8 +1,8 @@
 // analysis-latency: 분석 요청 API(POST /api/analysis)가 얼마나 빨리 응답하는지 잰다. Mock AI 서버 모드만 바꿔 두 번 실행한다.
 //   MOCK_MODE=normal: AI 서버가 바로 응답하고 결과는 콜백으로 보낸다 (지금 설계)
 //   MOCK_MODE=sync:   AI 서버가 1~4차 콜백을 모두 보낸 뒤에야 응답한다 (동기 설계를 흉내 낸다)
-// sync는 분석이 끝날 때까지 Spring 요청 스레드가 점유된다. Spring의 AI 서버 읽기 타임아웃(ai.fastapi.read-timeout, 기본 5s)보다 오래
-// 걸리므로 sync 측정에서는 Spring을 AI_FASTAPI_READ_TIMEOUT=120s로 실행한다.
+// sync는 분석이 끝날 때까지 백엔드 서버 요청 스레드가 점유된다. 백엔드 서버의 AI 서버 읽기 타임아웃(ai.fastapi.read-timeout, 기본 5s)보다 오래
+// 걸리므로 sync 측정에서는 백엔드 서버를 AI_FASTAPI_READ_TIMEOUT=120s로 실행한다.
 //
 // 준비: 시드 계정·매장을 ANALYSIS_COUNT개 만들고 lt reset-analyses로 이전 분석을 지운다. Mock AI 지연은 두 모드에서 같게 설정한다
 // 지표: http_req_duration{name:analysis_request} p50/p95, analysis_e2e_ms

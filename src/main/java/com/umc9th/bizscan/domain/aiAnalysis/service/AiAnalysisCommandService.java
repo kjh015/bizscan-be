@@ -49,7 +49,7 @@ public class AiAnalysisCommandService {
     Long storeId = dto.storeId();
     Boolean retry = dto.retry();
 
-    // 0. 매장 조회 (Spring에서만 DB 접근)
+    // 0. 매장 조회 (백엔드 서버에서만 DB 접근)
     Store store =
         storeRepository
             .findById(storeId)
@@ -102,7 +102,7 @@ public class AiAnalysisCommandService {
     // 2. 분석 요청 상태 저장 (REQUEST 이력도 함께 저장된다)
     analysisRequestRepository.save(AnalysisRequest.request(requestId, analysis));
 
-    // 3. FastAPI 요청 DTO 생성 (지연 로딩되는 매장 정보를 읽으므로 트랜잭션 안에서 만든다)
+    // 3. AI 서버 요청 DTO 생성 (지연 로딩되는 매장 정보를 읽으므로 트랜잭션 안에서 만든다)
     return toFastApiRequest(store, storeTags, requestId);
   }
 
@@ -139,7 +139,7 @@ public class AiAnalysisCommandService {
 
   private FastApiAnalysisRequest toFastApiRequest(
       Store store, List<StoreTag> storeTags, String requestId) {
-    // 1. Tag 엔티티 리스트를 FastAPI용 TagInfoRequest 리스트로 변환
+    // 1. Tag 엔티티 리스트를 AI 서버용 TagInfoRequest 리스트로 변환
     List<FastApiAnalysisRequest.TagInfoRequest> tagInfos =
         storeTags.stream()
             .map(

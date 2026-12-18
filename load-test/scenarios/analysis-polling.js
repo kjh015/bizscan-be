@@ -3,7 +3,7 @@
 //
 // 폴링 전략(POLL_MODE)
 //   adaptive: 응답의 pollingTime만큼 기다린다. 간격은 서버의 analysis.polling.interval-ms 설정이 정하므로,
-//             비교할 간격마다 Spring을 기동 인수(--analysis.polling.interval-ms.<STATUS>=...)로 바꿔 다시 실행한다
+//             비교할 간격마다 백엔드 서버를 기동 인수(--analysis.polling.interval-ms.<STATUS>=...)로 바꿔 다시 실행한다
 //   fixed:    FIXED_MS(기본 1000)마다 조회한다. 서버 설정과 관계없다
 //
 // 두 단계로 실행한다.
@@ -12,7 +12,7 @@
 //           VU가 한꺼번에 시작하면 분석 단계가 겹쳐 요청이 몰리므로, VU마다 첫 분석을 STAGGER_S초 안에서 고르게 늦춘다
 //
 // 준비: Mock AI 서버를 MOCK_MODE=normal, 실측 지연(기본값 STAGE_DELAYS_MS=5500,12300,64800,4300)으로 실행한다.
-//       Spring은 상태 API p95를 확인하도록 --management.metrics.distribution.percentiles-histogram.http.server.requests=true로 실행한다.
+//       백엔드 서버는 상태 API p95를 확인하도록 --management.metrics.distribution.percentiles-histogram.http.server.requests=true로 실행한다.
 //       시드 계정·매장을 VUS개 만들고 이전 분석은 lt reset-analyses로 지운다
 // 지표:
 //   - k6(main 단계만): polls_per_analysis, analysis_e2e_ms, http_reqs·http_req_duration{name:analysis_status}
@@ -34,7 +34,7 @@ const STAGGER_S = intEnv('STAGGER_S', 90);
 const TIMEOUT_MS = intEnv('ANALYSIS_TIMEOUT_MS', 6 * 60 * 1000);
 const POLL_MODE = strEnv('POLL_MODE', 'adaptive');
 const FIXED_MS = intEnv('FIXED_MS', 1000);
-// 결과에 남길 전략 이름이다. 서버 간격은 k6가 알 수 없으므로 adaptive로 실행할 때 Spring에 지정한 간격을 적는다
+// 결과에 남길 전략 이름이다. 서버 간격은 k6가 알 수 없으므로 adaptive로 실행할 때 백엔드 서버에 지정한 간격을 적는다
 const STRATEGY = strEnv('STRATEGY', POLL_MODE === 'fixed' ? `fixed-${FIXED_MS}` : 'adaptive');
 
 if (!['adaptive', 'fixed'].includes(POLL_MODE)) {

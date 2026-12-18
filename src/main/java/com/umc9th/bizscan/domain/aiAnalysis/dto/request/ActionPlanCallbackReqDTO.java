@@ -5,7 +5,7 @@ import java.util.List;
 
 public class ActionPlanCallbackReqDTO {
 
-  // --- 3차 콜백: 전략 선정 결과 (FinalSelectCallbackDTO) ---
+  // --- 3차 콜백: 실행 전략 선정 결과 (FinalSelectCallbackDTO) ---
   public record FinalSelectCallbackDTO(
       boolean isSuccess,
       String code,
@@ -26,7 +26,7 @@ public class ActionPlanCallbackReqDTO {
       @JsonProperty("related_swot") List<String> related_swot,
       @JsonProperty("final_reason") String final_reason) {}
 
-  // --- 4차 콜백: 상세 실행 계획 (ActionDetailCallbackDTO) ---
+  // --- 4차 콜백: 상세 실행 전략 (ActionDetailCallbackDTO) ---
   public record ActionDetailCallbackDTO(
       boolean isSuccess,
       String code,

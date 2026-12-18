@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 
 /**
- * Mock AI 서버(load-test/mock-ai)의 콜백 픽스처가 Spring 콜백 DTO로 빠짐없이 읽히는지 확인한다(소비자 쪽 계약 테스트).
+ * Mock AI 서버(load-test/mock-ai)의 콜백 픽스처가 백엔드 서버 콜백 DTO로 빠짐없이 읽히는지 확인한다(소비자 쪽 계약 테스트).
  *
  * <p>Spring Boot 기본 설정과 같은 {@code ObjectMapper}로 읽는다(이 프로젝트에는 Jackson 설정이 따로 없다). 기본 설정은 모르는 필드를
  * 무시하므로, 필드 이름이 틀리면 그 필드가 null로 남는다. 그래서 읽은 DTO 전체에 null 필드가 없는지 재귀로 확인한다.
@@ -45,7 +45,7 @@ class MockAiCallbackContractTest {
   }
 
   @Test
-  @DisplayName("3차 콜백은 전략 목록의 모든 필드가 채워진 채로 읽힌다")
+  @DisplayName("3차 콜백은 실행 전략 목록의 모든 필드가 채워진 채로 읽힌다")
   void actionPlanCallbackHasAllFields() throws IOException {
     // when
     var callback =
@@ -58,10 +58,10 @@ class MockAiCallbackContractTest {
   }
 
   @Test
-  @DisplayName("4차 콜백의 전략 id는 3차에서 보낸 전략 id와 같고 전략마다 3단계가 있다")
+  @DisplayName("4차 콜백의 실행 전략 id는 3차에서 보낸 실행 전략 id와 같고 실행 전략마다 3단계가 있다")
   void actionDetailPlanIdsMatchSelectedPlanIds() throws IOException {
     // given
-    // Spring은 4차의 id로 3차에서 저장한 ActionPlan(aiRefId)을 찾는다. 다르면 ACTION_PLAN_NOT_FOUND로 실패한다
+    // 백엔드 서버는 4차의 id로 3차에서 저장한 ActionPlan(aiRefId)을 찾는다. 다르면 ACTION_PLAN_NOT_FOUND로 실패한다
     var selected =
         read("callback-3-action-plans.json", ActionPlanCallbackReqDTO.FinalSelectCallbackDTO.class);
     var selectedIds =

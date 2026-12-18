@@ -1,6 +1,6 @@
 // signature-attacks: AI 서버만 호출하는 API(콜백, 요약 데이터)가 서명 없는 요청·위조·변조·재전송을 거부하는지 실제 HTTP로 확인한다.
 //
-// 준비: Spring을 INTERNAL_API_SECRET을 설정해 실행한다. load-test/.env에도 같은 값으로 INTERNAL_API_SECRET을 넣는다(정상·재전송 요청을 서명하는 데 사용한다).
+// 준비: 백엔드 서버를 INTERNAL_API_SECRET을 설정해 실행한다. load-test/.env에도 같은 값으로 INTERNAL_API_SECRET을 넣는다(정상·재전송 요청을 서명하는 데 사용한다).
 //       Mock AI 서버는 SIGN_SECRET을 같은 값으로 설정해 실행한다. 시드 계정·매장이 1개 이상 있어야 한다
 // 흐름: 분석 1건을 요청해 requestId를 받고, 그 분석의 1차 콜백(SWOT_PROCESSING)을 경우마다 다르게 만들어 보낸다.
 //       1차 콜백은 이미 지난 단계면 무시하고 200을 반환하므로, Mock AI가 보낸 콜백과 순서가 섞여도 응답 코드는 같다
